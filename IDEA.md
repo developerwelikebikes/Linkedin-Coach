@@ -28,7 +28,7 @@ Then you use two parts. You can use them in any order.
 - It shows the skills you should build, and what to do next: a course, a workshop or an event.
 
 ### 2. Networking
-- **Before the event:** join the event with a link or QR code, for example on the Luma page. The coach writes your "I'm going" post: text, tags, picture and "meet me there". If the host already has a hashtag or post, you use it.
+- **Before the event:** join the event with a link or QR code, for example on the Luma page.
 - **At the event:** you see a people map. You are in the middle. The 5 best people for you are closest. The colour shows why each person is here: red = hiring, blue = looking for a job, green = networking.
 - **Job seekers** see the people who hire for jobs that fit them. **People who hire** see the best candidates for their job ad.
 - **Person card:** who they are, their company, top 3 interests, what they look for, their job ad (if hiring), what you have in common, 3 ways to start the talk, and a short LinkedIn note.
