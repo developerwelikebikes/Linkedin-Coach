@@ -154,7 +154,7 @@ Depends(db.current_person) -> dict                              # a copy of my r
 | D | 9 Seed and reset → 10 People map + Person card | `seed_data.json`, `scripts/seed.py`, `scripts/reset.py`, `people.py` |
 | E | 11 Leave event + 24-hour deletion | `cleanup.py` |
 
-**Checkpoint 1:** all lanes merged, all tests pass, a seeded map is visible, a fake-AI join reaches `asking`.
+**Checkpoint 1 (done, except the real-AI smoke run):** all lanes merged, all tests pass, a seeded map is visible, a fake-AI join reaches `asking`.
 
 ### Phase 2: four lanes in parallel
 | Lane | Task | Files it owns |
@@ -204,6 +204,6 @@ Depends(db.current_person) -> dict                              # a copy of my r
 ## Open questions
 
 - **Who builds the frontend?** It needs the API table above. The backend serves `static/` either way.
-- **Which OpenAI chat model?** It's one constant in `coach.py`; pick a current fast model before Task 17.
+- **Which OpenAI chat model?** Lane B set `MODEL = "gpt-5.4-mini"` in `coach.py` (fast, takes `reasoning_effort`, not deprecated in the installed SDK). Confirm it before Task 17. Voice uses `gpt-transcribe` and `gpt-4o-mini-tts`; every text-to-speech model in the SDK is marked deprecated (shutdown 2027-01-06), so swap `SPEECH_MODEL` in `voice.py` when a successor ships.
 - **Event picks (Task 19) were "Later" in the spec.** You asked for every feature, so it's in, as the last phase. Drop it if time runs short.
 - **Hosting provider:** needs HTTPS, no sleeping and a persistent disk (Task 18).

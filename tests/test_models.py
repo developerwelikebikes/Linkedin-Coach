@@ -35,4 +35,4 @@ def test_fake_ai_replaces_the_coach(fake_ai):
 
 def test_stubs_are_not_built_yet():
     with pytest.raises(NotImplementedError):
-        asyncio.run(coach.ask_questions(JoinForm(**form()), None))
+        asyncio.run(coach.pick_events(None, []))  # Task 19
