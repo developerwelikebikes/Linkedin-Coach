@@ -1,0 +1,84 @@
+from app import db
+
+SUMMARY = {"headline": "Workshop lead", "company": "BikeCo", "about": "Runs the workshop",
+           "interests": ["E-bikes"], "looking_for": "A bike mechanic"}
+ICEBREAKER = {"common": "Bikes", "starters": ["a", "b", "c"], "note_draft": "Hi Anna"}
+
+
+def note(note_id, from_id, to_id, read_at=None):
+    return {"id": note_id, "event_id": 1, "from_id": from_id, "to_id": to_id, "text": f"note {note_id}",
+            "sent_at": "", "read_at": read_at}
+
+
+def setup_event():
+    """Event 1: Hans (me), Anna (my #1 Match), Sam (Sample, no Summary), one not ready yet. Event 2: Olga."""
+    with db.transaction() as data:
+        data["events"] += [{"id": i, "name": f"E{i}", "city": "Munich", "starts_at": "", "ends_at": ""} for i in (1, 2)]
+        me = db.add_person(data, event_id=1, name="Hans", intent="job_seeker", status="ready")
+        anna = db.add_person(data, event_id=1, name="Anna", intent="recruiter", job_ad="Bike mechanic at BikeCo",
+                             status="ready", summary=SUMMARY)
+        sam = db.add_person(data, event_id=1, name="Sam", intent="networker", status="ready", is_sample=True)
+        db.add_person(data, event_id=1, name="Still asking", intent="networker", status="asking")
+        olga = db.add_person(data, event_id=2, name="Olga", intent="networker", status="ready")
+        data["matches"] += [
+            {"person_id": me["id"], "other_id": anna["id"], "rank": 1, "reason": "r", "icebreaker": ICEBREAKER},
+            {"person_id": anna["id"], "other_id": sam["id"], "rank": 1, "reason": "r", "icebreaker": ICEBREAKER},
+        ]
+        data["notes"] += [
+            note(1, anna["id"], me["id"]),
+            note(2, me["id"], anna["id"]),
+            note(3, sam["id"], me["id"]),
+            note(4, anna["id"], me["id"], read_at="earlier"),
+        ]
+        return {p["name"]: {"id": p["id"], "token": p["token"]} for p in (me, anna, sam, olga)}
+
+
+def test_map_lists_ready_people_of_my_event_with_my_ranks_and_unread_count(client):
+    ids = setup_event()
+    client.cookies.set("token", ids["Hans"]["token"])
+    body = client.get("/api/events/1/map").json()
+    assert body["me_id"] == ids["Hans"]["id"]
+    assert {p["name"]: p["match_rank"] for p in body["people"]} == {"Hans": None, "Anna": 1, "Sam": None}
+    assert next(p for p in body["people"] if p["name"] == "Sam")["is_sample"] is True
+    assert body["unread_notes"] == 2
+    assert client.get("/api/events/2/map").status_code == 404
+
+
+def test_card_shows_icebreaker_only_for_my_matches(client):
+    ids = setup_event()
+    client.cookies.set("token", ids["Hans"]["token"])
+    anna = client.get(f"/api/people/{ids['Anna']['id']}").json()
+    assert anna["icebreaker"] == ICEBREAKER
+    assert anna["about"]["headline"] == "Workshop lead"
+    assert anna["about"]["job_ad"] == "Bike mechanic at BikeCo"
+    sam = client.get(f"/api/people/{ids['Sam']['id']}").json()
+    assert sam["icebreaker"] is None
+    assert sam["about"]["is_sample"] is True and sam["about"]["headline"] == ""  # no Summary tolerated
+
+
+def test_card_of_someone_at_another_event_is_404(client):
+    ids = setup_event()
+    client.cookies.set("token", ids["Hans"]["token"])
+    assert client.get(f"/api/people/{ids['Olga']['id']}").status_code == 404
+    assert client.get("/api/people/999").status_code == 404
+
+
+def test_opening_a_card_marks_their_notes_to_me_as_read(client):
+    ids = setup_event()
+    client.cookies.set("token", ids["Hans"]["token"])
+    card = client.get(f"/api/people/{ids['Anna']['id']}").json()
+    assert [n["id"] for n in card["notes"]] == [1, 2, 4]  # only between us, oldest first
+    assert client.get("/api/events/1/map").json()["unread_notes"] == 1  # Sam's note is still unread
+    with db.read() as data:
+        assert data["notes"][1]["read_at"] is None  # my note to Anna is untouched
+
+
+def test_dev_login_only_with_dev_login_on(client, monkeypatch):
+    ids = setup_event()
+    monkeypatch.delenv("DEV_LOGIN", raising=False)
+    assert client.get(f"/api/dev/login/{ids['Anna']['token']}").status_code == 404
+
+    monkeypatch.setenv("DEV_LOGIN", "1")
+    assert client.get("/api/dev/login/wrong-token").status_code == 404
+    assert client.get(f"/api/dev/login/{ids['Anna']['token']}").json() == {"ok": True, "name": "Anna"}
+    assert client.get("/api/events/1/map").json()["me_id"] == ids["Anna"]["id"]  # the cookie is set

@@ -1,0 +1,167 @@
+{
+ "event": {"name": "Munich Networking Night", "city": "Munich"},
+ "people": [
+  {
+   "name": "Sara", "intent": "networker", "background": ["b2c"], "is_sample": false,
+   "summary": {
+    "headline": "UX designer for consumer apps",
+    "company": "Freelance",
+    "about": "Designs mobile apps for small consumer brands and likes turning messy flows into simple screens.",
+    "interests": ["UX design", "Mobile apps", "Consumer brands"],
+    "looking_for": "People building consumer products in Munich"
+   }
+  },
+  {
+   "name": "Andrei", "intent": "partner_seeker", "background": ["b2b"], "is_sample": false,
+   "summary": {
+    "headline": "Founder of a B2B reporting tool",
+    "company": "Early-stage startup",
+    "about": "Building a simple reporting tool for small companies that live in spreadsheets.",
+    "interests": ["SaaS", "Data", "Startups"],
+    "looking_for": "A co-founder for sales, or first pilot customers"
+   }
+  },
+  {
+   "name": "Heval", "intent": "job_seeker", "background": ["student", "new_in_germany"], "is_sample": false,
+   "summary": {
+    "headline": "Computer science student",
+    "company": "Technical University of Munich",
+    "about": "Studies computer science and builds web apps in their free time.",
+    "interests": ["Web development", "Open source", "Hackathons"],
+    "looking_for": "A working-student job in software development"
+   }
+  },
+  {
+   "name": "Matthias", "intent": "networker", "background": ["b2b"], "is_sample": false,
+   "summary": {
+    "headline": "Account manager at an IT services company",
+    "company": "IT services company",
+    "about": "Helps small and mid-size companies move their IT to the cloud.",
+    "interests": ["B2B sales", "Cloud", "Football"],
+    "looking_for": "Small businesses that need IT support"
+   }
+  },
+  {
+   "name": "Davin", "intent": "job_seeker", "background": [], "is_sample": false,
+   "summary": {
+    "headline": "AI engineer",
+    "company": "Independent",
+    "about": "Builds apps on top of large language models, from prototype to production.",
+    "interests": ["AI", "Python", "Product building"],
+    "looking_for": "An AI or data role at a team that ships"
+   }
+  },
+  {
+   "name": "Anna", "intent": "recruiter", "background": ["b2c"], "is_sample": false,
+   "job_ad": "Bike mechanic at BikeCo\n\nBikeCo is a small e-bike shop and workshop in Munich. We are hiring a full-time bike mechanic.\n\nWhat you will do:\n- Service and repair e-bikes and regular bikes: brakes, gears, wheels, suspension\n- Diagnose e-bike motors and batteries with the manufacturers' tools\n- Explain repairs to customers and give honest advice\n\nWhat you bring:\n- Training as a bike mechanic, or several years of workshop experience\n- Hands-on experience with e-bike systems\n- Good German or English, and a friendly way with customers\n\nWe offer a permanent contract (40 hours a week), a company e-bike and a small team that loves bikes. Start as soon as possible.",
+   "summary": {
+    "headline": "Workshop lead and hiring manager at BikeCo",
+    "company": "BikeCo",
+    "about": "Runs the workshop of BikeCo, an e-bike shop in Munich, and is growing the team to keep up with repairs.",
+    "interests": ["E-bikes", "Workshop teams", "Cycling in the Alps"],
+    "looking_for": "A skilled bike mechanic with e-bike experience"
+   }
+  },
+  {
+   "name": "Lena", "intent": "recruiter", "background": ["b2b"], "is_sample": true,
+   "job_ad": "Data analyst at Kontor Analytics\n\nKontor Analytics builds reporting software for logistics companies. We are hiring a data analyst in Munich.\n\nWhat you will do:\n- Turn raw shipment data into dashboards our customers use every day\n- Write SQL and Python to clean and model data\n- Work with customers to find out which numbers matter to them\n\nWhat you bring:\n- A degree in a quantitative field, or equivalent experience\n- Good SQL; Python or R is a plus\n- English required, German helpful\n\nHybrid work, 30 days of holiday.",
+   "summary": {
+    "headline": "Head of Data at Kontor Analytics",
+    "company": "Kontor Analytics",
+    "about": "Leads a small data team building reporting software for logistics companies.",
+    "interests": ["Data visualisation", "SQL", "Logistics"],
+    "looking_for": "A data analyst who likes talking to customers"
+   }
+  },
+  {
+   "name": "Tobias", "intent": "job_seeker", "background": ["student"], "is_sample": true,
+   "summary": {
+    "headline": "Marketing student",
+    "company": "Munich University of Applied Sciences",
+    "about": "Final-year marketing student who runs the social media of a student club.",
+    "interests": ["Social media", "Branding", "Photography"],
+    "looking_for": "A marketing internship or first job"
+   }
+  },
+  {
+   "name": "Mariam", "intent": "job_seeker", "background": ["new_in_germany"], "is_sample": true,
+   "summary": {
+    "headline": "Accountant with 6 years of experience",
+    "company": "Looking for work",
+    "about": "Moved to Munich from Cairo last year and is getting her accounting degree recognised.",
+    "interests": ["Accounting", "German classes", "Finance software"],
+    "looking_for": "An accounting job where she can grow her German"
+   }
+  },
+  {
+   "name": "Priya", "intent": "job_seeker", "background": ["new_in_germany", "student"], "is_sample": true,
+   "summary": {
+    "headline": "Data science master's student",
+    "company": "Ludwig Maximilian University of Munich",
+    "about": "Came to Munich for a master's in data science after two years as a software tester in Bangalore.",
+    "interests": ["Machine learning", "SQL", "Dashboards"],
+    "looking_for": "A data analyst job after graduating this spring"
+   }
+  },
+  {
+   "name": "Jonas", "intent": "partner_seeker", "background": ["b2b"], "is_sample": true,
+   "summary": {
+    "headline": "Founder of an IT security consultancy",
+    "company": "Jonas Security Consulting",
+    "about": "Runs a two-person consultancy that checks the IT security of small companies.",
+    "interests": ["IT security", "Small businesses", "Cloud"],
+    "looking_for": "An IT services partner to offer security and support together"
+   }
+  },
+  {
+   "name": "Sofia", "intent": "partner_seeker", "background": ["b2c"], "is_sample": true,
+   "summary": {
+    "headline": "Owner of a neighbourhood cafe",
+    "company": "Cafe Sofia",
+    "about": "Runs a small cafe in Haidhausen and wants more local products on the menu.",
+    "interests": ["Coffee", "Local food", "Events"],
+    "looking_for": "Local bakers and producers to partner with"
+   }
+  },
+  {
+   "name": "Markus", "intent": "partner_seeker", "background": ["b2b"], "is_sample": true,
+   "summary": {
+    "headline": "Co-founder of a route-planning startup",
+    "company": "Routely",
+    "about": "Builds route-planning software for delivery companies and needs someone to sell it.",
+    "interests": ["Logistics", "Startups", "Sales"],
+    "looking_for": "A sales co-founder with logistics contacts"
+   }
+  },
+  {
+   "name": "Kemal", "intent": "networker", "background": ["b2c"], "is_sample": true,
+   "summary": {
+    "headline": "Runs an online shop for handmade ceramics",
+    "company": "Kemal Ceramics",
+    "about": "Sells handmade ceramics online and at Munich markets.",
+    "interests": ["Crafts", "E-commerce", "Markets"],
+    "looking_for": "Other small shop owners to swap tips with"
+   }
+  },
+  {
+   "name": "Felix", "intent": "networker", "background": ["student"], "is_sample": true,
+   "summary": {
+    "headline": "Business student and startup club member",
+    "company": "Munich startup student club",
+    "about": "Studies business and helps organise pitch nights for student founders.",
+    "interests": ["Startups", "Pitching", "Events"],
+    "looking_for": "Founders who would speak at a student pitch night"
+   }
+  },
+  {
+   "name": "Elena", "intent": "networker", "background": ["new_in_germany"], "is_sample": true,
+   "summary": {
+    "headline": "UX researcher",
+    "company": "Online travel company",
+    "about": "Moved from Madrid to Munich this year for a UX research job.",
+    "interests": ["User research", "Design", "Hiking"],
+    "looking_for": "A local network of designers and researchers"
+   }
+  }
+ ]
+}
