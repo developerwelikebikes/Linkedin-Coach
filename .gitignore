@@ -1,0 +1,9 @@
+node_modules/
+dist/
+# secrets: never commit
+.env
+.env*
+!.env.example
+# event data lives only here and is deleted 24 h after the event
+data/
+*.log

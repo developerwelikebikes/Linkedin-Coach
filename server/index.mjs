@@ -1,0 +1,315 @@
+// LinkedIn Coach API. Data lives in data/db.json (never committed).
+// Privacy rules: only a person's own profile, only after they agree,
+// never scrape other people, all event data deleted 24 h after the event ends.
+import express from "express";
+import path from "node:path";
+import fs from "node:fs";
+import { tables, save, uuid, now, cleanup } from "./db.mjs";
+import { cleanLinkedInUrl, fetchLinkedInProfile } from "./linkedin.mjs";
+import { askClaude, hasClaude } from "./claude.mjs";
+import { offlineScore, offlineMatches, offlineGoingPost, offlineFollowUp } from "./fallback.mjs";
+
+const app = express();
+app.use(express.json({ limit: "200kb" }));
+
+// ---------- helpers ----------
+const ROLES = ["hiring", "seeking", "networking"];
+const db = tables;
+
+/** Anonymous sign-in: each device holds a random id, sent as a Bearer token. */
+function userId(req) {
+  const t = (req.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  return /^[0-9a-f-]{36}$/i.test(t) ? t : null;
+}
+const auth = (req, res, next) => {
+  req.uid = userId(req);
+  if (!req.uid) return res.status(401).json({ error: "Not signed in" });
+  next();
+};
+const myRow = (eventId, uid) => db().participants.find((p) => p.event_id === eventId && p.user_id === uid);
+const adsOf = (pid) => db().job_ads.filter((j) => j.participant_id === pid);
+const publicEvent = (e) => e && ({ id: e.id, code: e.code, name: e.name, luma_url: e.luma_url, hashtag: e.hashtag, ends_at: e.ends_at });
+const countIn = (eventId) => db().participants.filter((p) => p.event_id === eventId).length;
+const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
+  console.error(e);
+  res.status(500).json({ error: e.message ?? "Server error" });
+});
+
+/** Compact view of a person for the AI: only data they shared for this event. */
+function forAI(p) {
+  const pr = p.profile ?? {};
+  return {
+    id: p.id, role: p.role, name: p.display_name,
+    headline: pr.headline, about: pr.about?.slice(0, 1200), location: pr.location, industry: pr.industry,
+    skills: pr.skills?.slice(0, 25), interests: pr.interests?.slice(0, 10),
+    experience: pr.experience?.slice(0, 4).map((e) => ({ ...e, description: e.description?.slice(0, 300) })),
+    education: pr.education?.slice(0, 3), languages: pr.languages,
+    quiz: p.quiz, job_ads: adsOf(p.id).map((j) => ({ title: j.title, company: j.company, text: j.text.slice(0, 2000) })),
+  };
+}
+
+// ---------- events ----------
+app.post("/api/events", auth, (req, res) => {
+  const { name, luma_url, hashtag, ends_at } = req.body ?? {};
+  if (!name || !ends_at || isNaN(Date.parse(ends_at))) return res.status(400).json({ error: "Name and end time are needed" });
+  let code = String(req.body.code ?? "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+  if (code && db().events.some((e) => e.code === code)) return res.status(409).json({ error: "This code is taken" });
+  if (!code) do code = Math.random().toString(36).slice(2, 8); while (db().events.some((e) => e.code === code));
+  const event = { id: uuid(), code, name, luma_url: luma_url || null, hashtag: hashtag || null,
+    ends_at: new Date(ends_at).toISOString(), host_id: req.uid, created_at: now() };
+  db().events.push(event);
+  save();
+  res.json({ event: publicEvent(event) });
+});
+
+app.get("/api/events/:code", (req, res) => {
+  const e = db().events.find((x) => x.code === req.params.code.toLowerCase());
+  if (!e) return res.status(404).json({ error: "Event not found" });
+  res.json({ event: publicEvent(e), count: countIn(e.id) });
+});
+
+// Live list of people for the map. Only for people who joined this event.
+app.get("/api/events/:id/participants", auth, (req, res) => {
+  if (!myRow(req.params.id, req.uid)) return res.status(403).json({ error: "Join the event first" });
+  res.json({ participants: db().participants.filter((p) => p.event_id === req.params.id)
+    .map((p) => ({ id: p.id, role: p.role, display_name: p.display_name, photo: p.profile?.photo ?? null })) });
+});
+
+app.get("/api/events/:id/job-ads", auth, (req, res) => {
+  if (!myRow(req.params.id, req.uid)) return res.status(403).json({ error: "Join the event first" });
+  res.json({ job_ads: db().job_ads.filter((j) => j.event_id === req.params.id) });
+});
+
+// ---------- join-event ----------
+app.post("/api/join-event", auth, wrap(async (req, res) => {
+  const { eventCode, role, displayName, linkedinUrl, quiz, consent } = req.body ?? {};
+  if (consent !== true) return res.status(400).json({ error: "Please agree first" });
+  if (!ROLES.includes(role)) return res.status(400).json({ error: "Unknown role" });
+  const event = db().events.find((e) => e.code === String(eventCode ?? "").toLowerCase());
+  if (!event) return res.status(404).json({ error: "Event not found" });
+
+  let profile = null, url = null, profileError = null;
+  if (linkedinUrl) {
+    url = cleanLinkedInUrl(linkedinUrl);
+    if (!url) return res.status(400).json({ error: "Use a link like linkedin.com/in/your-name" });
+    try { profile = await fetchLinkedInProfile(url); }
+    catch (e) { profileError = e.message; console.warn("LinkedIn read failed:", e.message); /* join anyway, quiz still works */ }
+  }
+
+  const expiresAt = new Date(Date.parse(event.ends_at) + 24 * 3600e3).toISOString();
+  let row = myRow(event.id, req.uid);
+  const fields = {
+    role, display_name: profile?.name || displayName || row?.display_name || null,
+    linkedin_url: url ?? row?.linkedin_url ?? null, profile: profile ?? row?.profile ?? null,
+    quiz: quiz ?? row?.quiz ?? null, consent_at: now(), expires_at: expiresAt,
+  };
+  if (row) Object.assign(row, fields);
+  else db().participants.push(row = { id: uuid(), event_id: event.id, user_id: req.uid, ...fields, created_at: now() });
+  save();
+  res.json({ participant: row, event: publicEvent(event), profileError });
+}));
+
+app.get("/api/me", auth, (req, res) => {
+  const row = myRow(req.query.eventId, req.uid);
+  if (!row) return res.status(404).json({ error: "Not joined" });
+  res.json({ participant: row, job_ads: adsOf(row.id) });
+});
+
+// "Delete my data now" – the person can leave at any time.
+app.delete("/api/me", auth, (req, res) => {
+  const row = myRow(req.query.eventId, req.uid);
+  if (!row) return res.json({ ok: true });
+  const t = db();
+  t.participants = t.participants.filter((p) => p.id !== row.id);
+  t.job_ads = t.job_ads.filter((j) => j.participant_id !== row.id);
+  t.profile_scores = t.profile_scores.filter((s) => s.participant_id !== row.id);
+  t.matches = t.matches.filter((m) => m.from_id !== row.id && m.to_id !== row.id);
+  save();
+  res.json({ ok: true });
+});
+
+// ---------- job ads (only your own) ----------
+app.post("/api/job-ads", auth, (req, res) => {
+  const { eventId, title, company, text } = req.body ?? {};
+  const me = myRow(eventId, req.uid);
+  if (!me) return res.status(403).json({ error: "Join the event first" });
+  if (!title || !text) return res.status(400).json({ error: "Title and text are needed" });
+  const ad = { id: uuid(), event_id: eventId, participant_id: me.id, title, company: company || null, text };
+  db().job_ads.push(ad);
+  save();
+  res.json({ job_ad: ad });
+});
+
+// ---------- coach-score ----------
+const SCORE_PROMPT = `You are a LinkedIn profile coach. Compare the person's profile (and quiz answers) with the job ad.
+JSON: { "score_before": 0-100,
+  "suggestions": [{ "id": "s1", "section": "headline|about|experience|skills",
+                    "current": "...", "suggested": "...", "why": "...", "points": number }],
+  "score_after": 0-100 if all suggestions are accepted,
+  "skills_to_build": ["..."],
+  "next_steps": [{ "type": "course|workshop|event", "title": "...", "why": "..." }] }
+Only suggest what is true for this person. Never invent experience or skills.
+The points of all suggestions must add up to score_after minus score_before.`;
+
+app.post("/api/coach-score", auth, wrap(async (req, res) => {
+  const { eventId, jobAdId } = req.body ?? {};
+  const me = myRow(eventId, req.uid);
+  if (!me) return res.status(403).json({ error: "Join the event first" });
+  const ad = db().job_ads.find((j) => j.id === jobAdId && j.event_id === eventId);
+  if (!ad) return res.status(404).json({ error: "Job ad not found" });
+
+  let out, coach = "claude";
+  try {
+    const { job_ads, id, ...person } = forAI(me);
+    out = await askClaude(SCORE_PROMPT, JSON.stringify({ person, job_ad: { title: ad.title, company: ad.company, text: ad.text } }));
+    if (typeof out.score_before !== "number" || !Array.isArray(out.suggestions)) throw new Error("Bad JSON shape");
+  } catch (e) {
+    console.warn("coach-score offline:", e.message);
+    out = offlineScore(me, ad); coach = "offline";
+  }
+  // keep the maths honest: score_after = before + sum(points)
+  out.suggestions = out.suggestions.map((s, i) => ({ ...s, id: s.id ?? `s${i + 1}`, points: Math.max(0, Math.round(Number(s.points) || 0)) }));
+  out.score_after = Math.min(100, out.score_before + out.suggestions.reduce((a, s) => a + s.points, 0));
+
+  const t = db();
+  t.profile_scores = t.profile_scores.filter((s) => !(s.participant_id === me.id && s.job_ad_id === ad.id));
+  const row = { id: uuid(), event_id: eventId, participant_id: me.id, job_ad_id: ad.id,
+    score_before: out.score_before, score_after: out.score_after, suggestions: out.suggestions,
+    next_steps: { skills_to_build: out.skills_to_build ?? [], steps: out.next_steps ?? [] }, coach };
+  t.profile_scores.push(row);
+  save();
+  res.json({ score: row });
+}));
+
+app.get("/api/scores", auth, (req, res) => {
+  const me = myRow(req.query.eventId, req.uid);
+  res.json({ scores: me ? db().profile_scores.filter((s) => s.participant_id === me.id) : [] });
+});
+
+// ---------- match-people ----------
+const MATCH_PROMPT = `You match people at a networking event. You get ME and OTHERS who joined the same event.
+Pick the 5 best people for ME.
+JSON: { "matches": [{ "id": "<participant id from the input>", "rank": 1-5, "score": 0-100,
+  "card": { "who": "one line", "company": "...", "top_interests": [3 items],
+            "looking_for": "...", "job_ad": "title or null", "in_common": ["..."],
+            "openers": [3 short ways to start the talk],
+            "linkedin_note": "max 300 characters" } }] }
+Use only facts from the data. If you are not sure about something, leave it out.`;
+
+function matchesFor(me) {
+  return db().matches.filter((m) => m.from_id === me.id).sort((a, b) => a.rank - b.rank).map((m) => {
+    const to = db().participants.find((p) => p.id === m.to_id);
+    return { ...m, to: to && { id: to.id, role: to.role, display_name: to.display_name, linkedin_url: to.linkedin_url, photo: to.profile?.photo ?? null } };
+  });
+}
+
+app.post("/api/match-people", auth, wrap(async (req, res) => {
+  const { eventId } = req.body ?? {};
+  const me = myRow(eventId, req.uid);
+  if (!me) return res.status(403).json({ error: "Join the event first" });
+  const all = db().participants.filter((p) => p.event_id === eventId && p.id !== me.id);
+  const want = { seeking: ["hiring"], hiring: ["seeking"], networking: ROLES }[me.role];
+  let pool = all.filter((p) => want.includes(p.role));
+  if (pool.length < 5) pool = [...pool, ...all.filter((p) => !pool.includes(p))];
+  pool = pool.slice(0, 40);
+  if (!pool.length) return res.json({ matches: [], coach: "none" });
+
+  const ids = new Set(pool.map((p) => p.id));
+  let picked, coach = "claude";
+  try {
+    const out = await askClaude(MATCH_PROMPT, JSON.stringify({ ME: forAI(me), OTHERS: pool.map(forAI) }), 6000);
+    picked = (out.matches ?? []).filter((m) => ids.has(m.id));
+    if (!picked.length) throw new Error("No valid matches in answer");
+  } catch (e) {
+    console.warn("match-people offline:", e.message);
+    picked = offlineMatches(me, pool.map((p) => ({ ...p, job_ads: adsOf(p.id) }))); coach = "offline";
+  }
+
+  const t = db();
+  const old = new Map(t.matches.filter((m) => m.from_id === me.id).map((m) => [m.to_id, m]));
+  t.matches = t.matches.filter((m) => m.from_id !== me.id);
+  [...new Map(picked.map((m) => [m.id, m])).values()].slice(0, 5)
+    .sort((a, b) => (a.rank ?? 9) - (b.rank ?? 9))
+    .forEach((m, i) => t.matches.push({
+      id: old.get(m.id)?.id ?? uuid(), event_id: eventId, from_id: me.id, to_id: m.id,
+      rank: i + 1, score: m.score ?? null, card: m.card ?? {},
+      met: old.get(m.id)?.met ?? false, follow_up: old.get(m.id)?.follow_up ?? null,
+    }));
+  save();
+  res.json({ matches: matchesFor(me), coach });
+}));
+
+app.get("/api/matches", auth, (req, res) => {
+  const me = myRow(req.query.eventId, req.uid);
+  res.json({ matches: me ? matchesFor(me) : [] });
+});
+
+app.patch("/api/matches/:id", auth, (req, res) => {
+  const m = db().matches.find((x) => x.id === req.params.id);
+  const me = m && db().participants.find((p) => p.id === m.from_id);
+  if (!m || me?.user_id !== req.uid) return res.status(404).json({ error: "Not found" });
+  m.met = Boolean(req.body?.met);
+  save();
+  res.json({ match: m });
+});
+
+// ---------- coach-text ----------
+app.post("/api/coach-text", auth, wrap(async (req, res) => {
+  const { eventId, type, toId } = req.body ?? {};
+  const me = myRow(eventId, req.uid);
+  if (!me) return res.status(403).json({ error: "Join the event first" });
+  const event = db().events.find((e) => e.id === eventId);
+
+  if (type === "going_post") {
+    try {
+      const out = await askClaude(
+        `You write a LinkedIn "I'm going" post for a person who will attend an event. Use their profile and why they come (role).
+Use the event hashtag if there is one. Keep it short, warm and real, no buzzwords, max 120 words, and end with a "meet me there" line.
+JSON: { "text": "...", "tags": ["#..."], "picture_idea": "..." }
+Use only facts from the data.`,
+        JSON.stringify({ person: forAI(me), event: publicEvent(event) }), 1500);
+      return res.json({ ...out, coach: "claude" });
+    } catch (e) {
+      console.warn("going_post offline:", e.message);
+      return res.json({ ...offlineGoingPost(me, event), coach: "offline" });
+    }
+  }
+
+  if (type === "follow_up") {
+    const m = db().matches.find((x) => x.from_id === me.id && x.to_id === toId);
+    if (!m) return res.status(404).json({ error: "Match not found" });
+    if (!m.met) return res.status(400).json({ error: "Mark this person as met first" });
+    const other = db().participants.find((p) => p.id === toId);
+    let text, coach = "claude";
+    try {
+      const out = await askClaude(
+        `You write a short LinkedIn follow-up message after two people met at an event. Max 500 characters, friendly, specific, one clear next step.
+JSON: { "text": "..." }
+Use only facts from the data.`,
+        JSON.stringify({ me: forAI(me), them: { name: other?.display_name, role: other?.role }, card: m.card, event: event?.name }), 1000);
+      text = out.text;
+      if (!text) throw new Error("No text");
+    } catch (e) {
+      console.warn("follow_up offline:", e.message);
+      text = offlineFollowUp(me, other ?? {}, m.card); coach = "offline";
+    }
+    m.follow_up = text;
+    save();
+    return res.json({ follow_up: text, coach });
+  }
+  res.status(400).json({ error: "Unknown type" });
+}));
+
+app.get("/api/config", (_req, res) => res.json({ publicUrl: process.env.PUBLIC_URL || null, claude: hasClaude(), apify: Boolean(process.env.APIFY_TOKEN) }));
+
+// ---------- static app ----------
+const dist = path.resolve("dist");
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(dist, "index.html")));
+}
+
+cleanup();
+setInterval(cleanup, 3600e3);
+const port = Number(process.env.PORT ?? 8787);
+app.listen(port, "0.0.0.0", () => console.log(`LinkedIn Coach API on http://localhost:${port} (Claude: ${hasClaude() ? "on" : "offline coach"}, Apify: ${process.env.APIFY_TOKEN ? "on" : "off"})`));
