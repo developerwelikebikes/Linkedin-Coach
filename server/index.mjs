@@ -126,16 +126,62 @@ app.post("/api/join-event", auth, wrap(async (req, res) => {
 
   const expiresAt = new Date(Date.parse(event.ends_at) + 24 * 3600e3).toISOString();
   let row = myRow(event.id, req.uid);
+  // step 1 done? join with the saved profile, nothing to type again
+  const saved = req.body?.useProfile ? myProfile(req.uid) : null;
   const fields = {
-    role, display_name: profile?.name || displayName || row?.display_name || null,
-    linkedin_url: url ?? row?.linkedin_url ?? null, profile: profile ?? row?.profile ?? null,
-    quiz: quiz ?? row?.quiz ?? null, consent_at: now(), expires_at: expiresAt,
+    role, display_name: profile?.name || displayName || saved?.display_name || row?.display_name || null,
+    linkedin_url: url ?? saved?.linkedin_url ?? row?.linkedin_url ?? null, profile: profile ?? saved?.profile ?? row?.profile ?? null,
+    quiz: quiz ?? saved?.quiz ?? row?.quiz ?? null, consent_at: now(), expires_at: expiresAt,
+    ...(saved?.selfie && !row?.selfie ? { selfie: saved.selfie, selfie_at: now() } : {}),
   };
   if (row) Object.assign(row, fields);
   else db().participants.push(row = { id: uuid(), event_id: event.id, user_id: req.uid, ...fields, created_at: now() });
   save();
   res.json({ participant: row, event: publicEvent(event), profileError });
 }));
+
+// ---------- my profile (step 1: enter it once, reuse it at every event) ----------
+// Separate from event data: it stays until you delete it, and only you can read it.
+// At an event, people see your card only after you join that event.
+const myProfile = (uid) => (db().profiles ??= []).find((p) => p.user_id === uid) ?? null;
+const profileOut = (p) => p && ({ display_name: p.display_name, linkedin_url: p.linkedin_url, quiz: p.quiz,
+  photo: photoUrl(p), headline: p.profile?.headline ?? null, skills: (p.profile?.skills ?? []).slice(0, 12),
+  location: p.profile?.location ?? null, from_linkedin: !!p.profile, updated_at: p.updated_at });
+
+app.get("/api/profile", auth, (req, res) => res.json({ profile: profileOut(myProfile(req.uid)) }));
+
+app.put("/api/profile", auth, wrap(async (req, res) => {
+  const { displayName, linkedinUrl, quiz, consent } = req.body ?? {};
+  if (consent !== true) return res.status(400).json({ error: "Please agree first" });
+  let p = myProfile(req.uid);
+  if (!p) db().profiles.push(p = { id: uuid(), user_id: req.uid, created_at: now() });
+  let profileError = null;
+  if (linkedinUrl) {
+    const url = cleanLinkedInUrl(linkedinUrl);
+    if (!url) return res.status(400).json({ error: "Use a link like linkedin.com/in/your-name" });
+    if (url !== p.linkedin_url || !p.profile) {
+      try { p.profile = await fetchLinkedInProfile(url); p.linkedin_url = url; photoCache.delete(p.id); }
+      catch (e) { profileError = e.message; console.warn("LinkedIn read failed:", e.message); }
+    }
+  }
+  if (quiz !== undefined) p.quiz = quiz;
+  p.display_name = p.profile?.name || displayName || p.display_name || null;
+  p.consent_at = now(); p.updated_at = now();
+  // keep my cards at events I already joined up to date
+  for (const r of db().participants.filter((x) => x.user_id === req.uid))
+    Object.assign(r, { display_name: p.display_name, linkedin_url: p.linkedin_url ?? r.linkedin_url, profile: p.profile ?? r.profile, quiz: p.quiz ?? r.quiz });
+  save();
+  res.json({ profile: profileOut(p), profileError });
+}));
+
+app.delete("/api/profile", auth, (req, res) => {
+  const t = db();
+  const p = myProfile(req.uid);
+  if (p) photoCache.delete(p.id);
+  t.profiles = (t.profiles ?? []).filter((x) => x.user_id !== req.uid);
+  save();
+  res.json({ ok: true });
+});
 
 app.get("/api/me", auth, (req, res) => {
   const row = myRow(req.query.eventId, req.uid);
@@ -175,7 +221,7 @@ app.post("/api/me/photo", auth, (req, res) => {
 // No auth header on <img> requests: the participant id (a random UUID) is the key.
 const photoCache = new Map(); // id -> { type, buf }
 app.get("/api/photo/:id", wrap(async (req, res) => {
-  const p = db().participants.find((x) => x.id === req.params.id);
+  const p = db().participants.find((x) => x.id === req.params.id) ?? (db().profiles ?? []).find((x) => x.id === req.params.id);
   if (!p) return res.status(404).end();
   let hit = photoCache.get(p.id);
   if (!hit && p.selfie) {
@@ -395,7 +441,10 @@ app.get("/api/find-events", auth, wrap(async (req, res) => {
   const lumaResults = luma.filter((e) => !roomOf(e.url) && matchesQuery(q, e.name, e.venue, e.organiser, e.categories.join(" ")))
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
     .map((e) => ({ kind: "luma", url: e.url, name: e.name, start: e.start, end: e.end, venue: e.venue, city: e.city, cover: e.cover, guests: e.guests, people: 0 }));
-  res.json({ city, results: [...rooms, ...lumaResults].slice(0, 40), error });
+  // groups with people first; empty groups go between the Luma events by date
+  const byDate = (a, b) => Date.parse(a.start ?? a.end) - Date.parse(b.start ?? b.end);
+  const results = [...rooms.filter((r) => r.people > 0), ...[...rooms.filter((r) => !r.people), ...lumaResults].sort(byDate)];
+  res.json({ city, results: results.slice(0, 40), error });
 }));
 
 /** Event facts for a Luma link: from the city cache when we have it, else read the page. */

@@ -5,7 +5,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 const FILE = process.env.DB_FILE ?? path.resolve("data/db.json");
-const EMPTY = { events: [], participants: [], job_ads: [], profile_scores: [], matches: [] };
+const EMPTY = { events: [], participants: [], job_ads: [], profile_scores: [], matches: [], profiles: [] };
 
 let db = load();
 
