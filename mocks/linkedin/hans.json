@@ -1,0 +1,25 @@
+{
+  "full_name": "Hans",
+  "headline": "Mechanic",
+  "about": "I fix bikes.",
+  "location": "Munich, Bavaria, Germany",
+  "current_company": "Radhaus",
+  "experience": [
+    {"title": "Bike Mechanic", "company": "Radhaus", "years": 8},
+    {"title": "Apprentice Two-Wheel Mechatronics Technician", "company": "Fahrrad Huber", "years": 3}
+  ],
+  "skills": [
+    "Bicycle repair",
+    "E-bike diagnostics",
+    "Bosch eBike systems",
+    "Shimano STEPS",
+    "Hydraulic disc brakes",
+    "Wheel building",
+    "Customer service"
+  ],
+  "education": [
+    "Zweiradmechatroniker (two-wheel mechatronics technician), Berufsschule München",
+    "Bosch eBike Systems certified service training"
+  ],
+  "photo_url": null
+}

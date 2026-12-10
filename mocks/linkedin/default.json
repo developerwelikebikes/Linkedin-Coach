@@ -1,0 +1,23 @@
+{
+  "full_name": "Alex Weber",
+  "headline": "Marketing Manager at Isarblick Software | B2B SaaS, content and events",
+  "about": "I help a small Munich software company reach other businesses through content, webinars and trade fairs. Before that I spent four years in an agency, running campaigns for regional brands. I like turning complicated products into clear stories.",
+  "location": "Munich, Bavaria, Germany",
+  "current_company": "Isarblick Software",
+  "experience": [
+    {"title": "Marketing Manager", "company": "Isarblick Software", "years": 3},
+    {"title": "Account Manager", "company": "Agentur Nordlicht", "years": 4}
+  ],
+  "skills": [
+    "B2B marketing",
+    "Content strategy",
+    "Event management",
+    "HubSpot",
+    "Copywriting",
+    "Google Ads"
+  ],
+  "education": [
+    "B.A. Business Administration, Hochschule München"
+  ],
+  "photo_url": null
+}
