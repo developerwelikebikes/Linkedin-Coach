@@ -26,7 +26,7 @@ TalentRoom tells you how to fix your profile for what you want next, which event
 
 ## Assets
 
-- Video: `talentroom-pitch-20s.mp4` (20 s, 1280×720, 3D animated, male voiceover, soft music, captions)
+- Video: `public/talentroom-pitch-20s.mp4`, also on the start page of the app (20 s, 1280×720, 3D animated, male voiceover, soft music, captions)
 - Older video: `linkedin-coach-story.mp4` (51 s, 1080×1080, still shows the old name)
 - Visual user story: https://claude.ai/artifact/NgLhEmtGtbRPoWAFRK6sWq
 

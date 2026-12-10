@@ -18,6 +18,11 @@ export default function Home() {
       <h1>Visibility by intention.</h1>
       <p className="lead">A coach that makes your LinkedIn profile sharp and helps you meet the right people at events.</p>
 
+      <figure className="pitchvideo">
+        <video src="/talentroom-pitch-20s.mp4" poster="/talentroom-poster.jpg" controls playsInline preload="none" />
+        <figcaption className="small muted">TalentRoom in 20 seconds</figcaption>
+      </figure>
+
       <ol className="steps">
         <Step n={1} title="Your profile" done={hasProfile} active={!hasProfile}>
           {profile === undefined ? <p className="muted small">Loading…</p> : profile ? (<>
