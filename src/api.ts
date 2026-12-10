@@ -23,7 +23,10 @@ export type Role = "hiring" | "seeking" | "networking";
 export const ROLE_COLOR: Record<Role, string> = { hiring: "#e5484d", seeking: "#2f6fed", networking: "#1f9d55" };
 export const ROLE_LABEL: Record<Role, string> = { hiring: "I'm hiring", seeking: "Looking for a job", networking: "Just networking" };
 
-export type EventInfo = { id: string; code: string; name: string; luma_url: string | null; hashtag: string | null; ends_at: string };
+export type EventInfo = {
+  id: string; code: string; name: string; luma_url: string | null; hashtag: string | null; ends_at: string;
+  starts_at?: string | null; venue?: string | null; city?: string | null; cover_url?: string | null;
+};
 export type Participant = { id: string; role: Role; display_name: string | null; photo?: string | null };
 export type JobAd = { id: string; event_id: string; participant_id: string; title: string; company: string | null; text: string };
 export type Card = {

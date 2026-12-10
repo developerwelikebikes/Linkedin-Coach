@@ -18,13 +18,14 @@ Development with hot reload: `npm run dev` (web on :5173, API on :8787).
 
 Without keys the app still works with the **offline coach** (simple keyword rules,
 marked "Offline coach" in the UI). With `ANTHROPIC_API_KEY` it uses Claude
-(`claude-sonnet-5-5`); with `APIFY_TOKEN` it reads the person's own LinkedIn profile.
+(`claude-sonnet-5-5`); with `APIFY_TOKEN` (one token for both actors) it reads the person's own LinkedIn profile
+(`harvestapi/linkedin-profile-scraper`) and public Luma event pages (`data_daemon/luma-events-scraper`).
 
 ## Screens
 
 | Path | What |
 |---|---|
-| `/host` | create an event, big QR code for `/e/<code>`, live counter (`/host?code=smash`) |
+| `/host` | create an event ("Fill from Luma" reads name, times and venue from a public lu.ma link), big QR code for `/e/<code>`, live counter (`/host?code=smash`) |
 | `/e/:code` | join: role, voice or quiz, own LinkedIn link, consent, job ad for hiring |
 | `/coach` | score per job ad, accept / ignore suggestions, skills and next steps |
 | `/map` | radar: you in the middle, best 5 inside, everyone else outside, live |

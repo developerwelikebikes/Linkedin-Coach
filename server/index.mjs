@@ -7,6 +7,7 @@ import fs from "node:fs";
 import { tables, save, uuid, now, cleanup } from "./db.mjs";
 import { cleanLinkedInUrl, fetchLinkedInProfile } from "./linkedin.mjs";
 import { askClaude, hasClaude } from "./claude.mjs";
+import { isLumaUrl, fetchLumaEvent } from "./luma.mjs";
 import { offlineScore, offlineMatches, offlineGoingPost, offlineFollowUp } from "./fallback.mjs";
 
 const app = express();
@@ -28,7 +29,8 @@ const auth = (req, res, next) => {
 };
 const myRow = (eventId, uid) => db().participants.find((p) => p.event_id === eventId && p.user_id === uid);
 const adsOf = (pid) => db().job_ads.filter((j) => j.participant_id === pid);
-const publicEvent = (e) => e && ({ id: e.id, code: e.code, name: e.name, luma_url: e.luma_url, hashtag: e.hashtag, ends_at: e.ends_at });
+const publicEvent = (e) => e && ({ id: e.id, code: e.code, name: e.name, luma_url: e.luma_url, hashtag: e.hashtag, ends_at: e.ends_at,
+  starts_at: e.starts_at ?? null, venue: e.venue ?? null, city: e.city ?? null, cover_url: e.cover_url ?? null });
 const countIn = (eventId) => db().participants.filter((p) => p.event_id === eventId).length;
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
   console.error(e);
@@ -50,17 +52,26 @@ function forAI(p) {
 
 // ---------- events ----------
 app.post("/api/events", auth, (req, res) => {
-  const { name, luma_url, hashtag, ends_at } = req.body ?? {};
+  const { name, luma_url, hashtag, ends_at, starts_at, venue, city, cover_url } = req.body ?? {};
   if (!name || !ends_at || isNaN(Date.parse(ends_at))) return res.status(400).json({ error: "Name and end time are needed" });
   let code = String(req.body.code ?? "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
   if (code && db().events.some((e) => e.code === code)) return res.status(409).json({ error: "This code is taken" });
   if (!code) do code = Math.random().toString(36).slice(2, 8); while (db().events.some((e) => e.code === code));
   const event = { id: uuid(), code, name, luma_url: luma_url || null, hashtag: hashtag || null,
-    ends_at: new Date(ends_at).toISOString(), host_id: req.uid, created_at: now() };
+    ends_at: new Date(ends_at).toISOString(), starts_at: starts_at || null, venue: venue || null, city: city || null,
+    cover_url: cover_url || null, host_id: req.uid, created_at: now() };
   db().events.push(event);
   save();
   res.json({ event: publicEvent(event) });
 });
+
+// Host pastes a Luma link: we fill in name, times and venue from the public event page.
+app.post("/api/luma-import", auth, wrap(async (req, res) => {
+  const url = String(req.body?.url ?? "");
+  if (!isLumaUrl(url)) return res.status(400).json({ error: "Use a link like lu.ma/your-event" });
+  try { res.json({ event: await fetchLumaEvent(url) }); }
+  catch (e) { console.warn("Luma import failed:", e.message); res.status(502).json({ error: "Could not read this Luma page. Please type the details." }); }
+}));
 
 app.get("/api/events/:code", (req, res) => {
   const e = db().events.find((x) => x.code === req.params.code.toLowerCase());
