@@ -71,6 +71,7 @@
   // ---------- boot ----------
 
   async function boot() {
+    if (window.__lcLoggingIn) return; // api.js is signing in and will reload
     if (api.isMock) {
       const flag = document.createElement("div");
       flag.className = "mock-flag";
