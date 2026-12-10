@@ -64,14 +64,21 @@ python -m venv .venv
 
 **Estimated scope:** Medium
 
-## Task 3: Database schema and the current-person cookie
+## Task 3: JSON store and the current-person cookie
 
-**Description:** `app/db.py` with the 5 tables from plan.md, `connect()` (reads `DB_PATH`, rows as dicts, foreign keys on, WAL mode), `init_db()` called from the lifespan in `main.py`, and a `current_person` dependency that reads the `token` cookie. Also add the shared read helpers lanes will need, so nobody edits `db.py` later: `load_brief(conn, person_id) -> PersonBrief` and `ready_briefs(conn, event_id) -> list[PersonBrief]`.
+**Description:** `app/db.py` is a JSON-file database at `DB_PATH` (default `data/db.json`), shaped as in plan.md "Data". It provides:
+- `init_db()`, called from the lifespan in `main.py`: creates the file with 5 empty lists if it's missing, then loads it into memory.
+- `transaction()`, a context manager: takes one global `threading.Lock`, gives you the in-memory data to change, and on exit writes the whole file to a temp file and renames it over the old one (`os.replace`). If the block raises, it reloads from disk instead, so memory and file never disagree.
+- `next_id(data, kind)`, plus `delete_person(data, person_id)` and `delete_event(data, event_id)`, which also remove the related suggestions, matches and notes.
+- The `current_person` dependency, which reads the `token` cookie.
+- The shared read helpers lanes need, so nobody edits `db.py` later: `load_brief(data, person_id) -> PersonBrief` and `ready_briefs(data, event_id) -> list[PersonBrief]`.
+
+Also wire `init_db()` on a temporary `DB_PATH` into the `client` fixture.
 
 **Acceptance criteria:**
-- [ ] `init_db()` creates the 5 tables and can run twice safely
-- [ ] Deleting a person also deletes their suggestions, matches and notes, in both directions
-- [ ] `current_person` returns 401 without a valid cookie
+- [ ] `init_db()` creates the file with 5 empty lists, and data written in one run is there after a restart
+- [ ] `delete_person` removes their suggestions, matches and notes in both directions; `delete_event` removes everything in the event
+- [ ] An exception inside `transaction()` leaves both file and memory unchanged, and `current_person` returns 401 without a valid cookie
 
 **Verification:**
 - [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_db.py -q`
@@ -80,7 +87,7 @@ python -m venv .venv
 
 **Files likely touched:**
 - `app/db.py`, `app/main.py` (lifespan only)
-- `tests/test_db.py`
+- `tests/conftest.py` (the `client` fixture), `tests/test_db.py`
 
 **Estimated scope:** Small
 
@@ -95,7 +102,9 @@ python -m venv .venv
 ## Phase 1: five lanes in parallel
 
 Lane A: Tasks 4 → 5 · Lane B: Tasks 6 → 7 · Lane C: Task 8 · Lane D: Tasks 9 → 10 · Lane E: Task 11.
-Rules for every lane: edit only your own files and tests. Never edit `models.py`, `db.py`, `main.py` or `conftest.py`; if a contract is missing, stop and report.
+Rules for every lane:
+- Edit only your own files and tests. Never edit `models.py`, `db.py`, `main.py` or `conftest.py`; if a contract is missing, stop and report.
+- **Never call the AI, voice or scraper inside `db.transaction()`.** Read what you need, leave the block, make the slow call, then write the result in a new `transaction()`. Otherwise one slow call blocks every other request.
 
 ## Task 4: Mock LinkedIn scraper (Lane A)
 
@@ -208,7 +217,7 @@ Rules for every lane: edit only your own files and tests. Never edit `models.py`
 - Anna, a Recruiter at BikeCo with the job ad "Bike mechanic at BikeCo" (a teammate's phone plays Anna);
 - 10 Sample people spread over all Intents and Backgrounds, one of them a second Recruiter with an unrelated job ad, for contrast.
 
-Anna must be the **only** Recruiter whose job ad fits a bike mechanic. `scripts/seed.py` exposes a `seed(conn, data)` function (Task 16 reuses it). It wipes the previous demo event, creates the event (start now, end in 48 hours, so the 24-hour deletion can't hit it during the hackathon) and creates everyone with status `ready`, `seeded = 1` and no AI calls. It prints the join URL and a dev-login URL per teammate. `scripts/reset.py` deletes everyone with `seeded = 0`.
+Anna must be the **only** Recruiter whose job ad fits a bike mechanic. `scripts/seed.py` exposes a `seed(seed_data)` function (Task 16 reuses it). It wipes the previous demo event with `db.delete_event`, creates the event (start now, end in 48 hours, so the 24-hour deletion can't hit it during the hackathon) and creates everyone with status `ready`, `"seeded": true` and no AI calls. It prints the join URL and a dev-login URL per teammate. `scripts/reset.py` deletes everyone with `"seeded": false` using `db.delete_person`.
 
 **Acceptance criteria:**
 - [ ] Seeding gives 1 event, 6 real people (5 teammates + Anna) and 10 Sample people, all `ready`; seeding twice gives the same counts
@@ -292,7 +301,7 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 **Description:** `POST /api/me/answers` takes 1–2 answers of up to 1,000 characters each, and only works while my status is `asking`. It sets `thinking` and starts a background task:
 1. collect the event's job ads (every Recruiter's except mine);
 2. call `coach.build_profile`. On any error, fall back to a Summary built from the form and the profile, with no Suggestions;
-3. store the Summary, the scores and the suggestion rows, and set status `ready`;
+3. store the Summary, the scores and the suggestion records, and set status `ready`;
 4. `await matching.recompute_matches(event_id)`.
 
 **Acceptance criteria:**
@@ -340,12 +349,12 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 
 ## Task 14: Matches and Icebreakers (Lane G)
 
-**Description:** `recompute_matches(event_id)` loads every `ready` person in the event with `ready_briefs` and calls `coach.pick_matches` for each real (non-Sample) person, all at once with `asyncio.gather(..., return_exceptions=True)`. For each success it replaces that person's match rows (rank, reason, Icebreaker); a failure keeps their old Matches and is logged. Add a `ponytail:` comment: two runs at once means the last write wins, which is fine at about 20 people.
+**Description:** `recompute_matches(event_id)` loads every `ready` person in the event with `ready_briefs` and calls `coach.pick_matches` for each real (non-Sample) person, all at once with `asyncio.gather(..., return_exceptions=True)`. Read the briefs in one `transaction()`, make the AI calls outside it, then write all results in a second one. For each success it replaces that person's match records (rank, reason, Icebreaker); a failure keeps their old Matches and is logged. Add a `ponytail:` comment: two runs at once means the last write wins, which is fine at about 20 people.
 
 **Acceptance criteria:**
-- [ ] With `fake_ai`, every ready real person gets ≤ 3 match rows, and Sample people get none
+- [ ] With `fake_ai`, every ready real person gets ≤ 3 match records, and Sample people get none
 - [ ] One failing `pick_matches` call doesn't affect the others
-- [ ] Running twice replaces rows instead of duplicating them
+- [ ] Running twice replaces records instead of duplicating them
 
 **Verification:**
 - [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_matching.py -q`

@@ -123,7 +123,7 @@ The Coach is a **fixed sequence of steps, not a free-roaming agent**: each step 
 |---|---|
 | Server | Python, FastAPI |
 | Pages | plain HTML + JavaScript, served by FastAPI, no build step |
-| Database | SQLite, on a disk that survives restarts |
+| Database | one JSON file, on a disk that survives restarts |
 | Hosting | a plan that **never sleeps** and gives HTTPS (browsers only allow the microphone on HTTPS) |
 | AI | OpenAI chat model through LangChain (`langchain-openai`). OpenAI because it's the only API key the team has |
 | Voice | OpenAI speech-to-text and text-to-speech, called with the plain `openai` package (LangChain doesn't cover audio) |
@@ -132,9 +132,9 @@ The Coach is a **fixed sequence of steps, not a free-roaming agent**: each step 
 
 Keys go in environment variables: `OPENAI_API_KEY` (for both the Coach and the voice) and `APIFY_TOKEN`. Commit a `.env.example`, never the `.env`.
 
-### Data (SQLite tables)
+### Data (lists in one JSON file)
 
-| Table | Holds |
+| List | Holds |
 |---|---|
 | `event` | name, city, start, end |
 | `person` | event, name, Background, Intent, job ad, LinkedIn link, scraped LinkedIn profile, answers, Summary, is_sample, browser token |

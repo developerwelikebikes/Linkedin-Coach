@@ -2,7 +2,7 @@
 
 ## Overview
 
-The backend for the hackathon demo in [SPEC.md](../SPEC.md): a FastAPI server with SQLite, the Coach's AI steps (OpenAI through LangChain), OpenAI voice, the People map, Person cards, Notes and data deletion. **The LinkedIn scraper (Apify) and the events scraper are mocked**: they return data from JSON files, behind the same function signatures the real scrapers will use, so swapping them in later touches one file. The frontend is not in this plan; the backend serves whatever lands in `static/`.
+The backend for the hackathon demo in [SPEC.md](../SPEC.md): a FastAPI server with a JSON-file database, the Coach's AI steps (OpenAI through LangChain), OpenAI voice, the People map, Person cards, Notes and data deletion. **The LinkedIn scraper (Apify) and the events scraper are mocked**: they return data from JSON files, behind the same function signatures the real scrapers will use, so swapping them in later touches one file. The frontend is not in this plan; the backend serves whatever lands in `static/`.
 
 Detailed tasks with acceptance criteria: [todo.md](todo.md).
 
@@ -10,7 +10,7 @@ Detailed tasks with acceptance criteria: [todo.md](todo.md).
 
 - **One module per feature area, each with its own FastAPI router.** Parallel subagents then edit different files and never collide. `main.py` includes every router from day one, so no lane touches it.
 - **Contracts first.** Task 2 writes every shared Pydantic model and every cross-module function signature as a stub. Lanes code against the stubs; tests use fakes from `conftest.py`. No lane edits `models.py`, `db.py`, `main.py` or `conftest.py`; a lane that needs a contract change stops and reports.
-- **Plain `sqlite3` from the standard library, no ORM.** Five tables, WAL mode (lets reads and writes happen at the same time), foreign keys with `ON DELETE CASCADE` so deleting a person removes their suggestions, matches and notes.
+- **The database is one JSON file, no SQL.** The whole file is loaded into memory at startup. Every change goes through `with db.transaction() as data:`, which holds one global lock, lets you edit the lists, then writes the whole file safely: to a temp file first, then renamed over the old one, so a crash never leaves half a file. Deleting a person or an event goes through `db.delete_person` / `db.delete_event`, which also remove their suggestions, matches and notes. `ponytail:` global lock and whole-file rewrite are fine for a demo of about 20 people; move to SQLite if it ever grows to thousands.
 - **Slow work runs in the background.** Join and answers return at once; the scrape and AI steps run as FastAPI background tasks and move `person.status` along: `scraping → asking → thinking → ready`. The frontend polls `GET /api/me`.
 - **Nothing can leave a person stuck.** Scrape timeout (30 s) → continue without LinkedIn. Questions step fails → 2 fixed fallback questions. Profile step fails → Summary from the join form, no Suggestions, status still `ready`.
 - **AI output is never trusted blindly.** Every structured result is validated: at most 2 questions, at most 3 Matches, Match ids must exist in the event and not be the person themselves, scores clamped to 0–100.
@@ -24,7 +24,7 @@ Detailed tasks with acceptance criteria: [todo.md](todo.md).
 app/
   main.py       app, lifespan, includes all routers, serves static/        (Task 1)
   models.py     all shared Pydantic models (the contracts)                (Task 2)
-  db.py         schema, connect(), current_person dependency              (Task 3)
+  db.py         JSON store: transaction(), delete helpers, current_person (Task 3)
   coach.py      AI steps: questions, profile, matches, event picks        (stubs T2 → T6, T7, T19)
   scrapers.py   MOCK LinkedIn scraper + MOCK events scraper               (stubs T2 → T4, T19)
   voice.py      OpenAI speech-to-text and text-to-speech + their routes   (stub T2 → T8)
@@ -100,22 +100,29 @@ async def recompute_matches(event_id: int) -> None
 | GET | `/api/dev/login/{token}` | 10 | demo only (`DEV_LOGIN=1`): act as a seeded person, e.g. Anna's phone |
 | GET | `/api/me/event-picks` | 19 | Event picks from the mocked events list |
 
-## Database
+## Data: one JSON file
 
-| Table | Columns |
-|---|---|
-| `event` | id, name, city, starts_at, ends_at |
-| `person` | id, event_id, token, name, background_json, intent, job_ad, linkedin_url, linkedin_json, questions_json, answers_json, summary_json, scores_json, status, is_sample, seeded, created_at |
-| `suggestion` | id, person_id, field, text, points_json, state (`open`/`accepted`/`ignored`) |
-| `match` | person_id, other_id, rank (1–3), reason, icebreaker_json |
-| `note` | id, event_id, from_id, to_id, text, sent_at, read_at |
+`DB_PATH` (default `data/db.json`) holds one object with five lists. Records nest their own data (no `_json` columns):
+
+```json
+{
+  "events":      [{"id": 1, "name": "", "city": "", "starts_at": "", "ends_at": ""}],
+  "people":      [{"id": 1, "event_id": 1, "token": "", "name": "", "background": [], "intent": "",
+                   "job_ad": null, "linkedin_url": null, "linkedin": null, "questions": [], "answers": [],
+                   "summary": null, "scores": [], "status": "scraping", "is_sample": false,
+                   "seeded": false, "created_at": ""}],
+  "suggestions": [{"id": 1, "person_id": 1, "field": "headline", "text": "", "points": [], "state": "open"}],
+  "matches":     [{"person_id": 1, "other_id": 2, "rank": 1, "reason": "", "icebreaker": {}}],
+  "notes":       [{"id": 1, "event_id": 1, "from_id": 1, "to_id": 2, "text": "", "sent_at": "", "read_at": null}]
+}
+```
 
 ## Task list
 
 ### Phase 0: Foundation (one agent, in order)
 - [ ] Task 1: Project skeleton; the app boots
 - [ ] Task 2: Contracts: shared models, stubs and test fakes
-- [ ] Task 3: Database schema and the current-person cookie
+- [ ] Task 3: JSON store and the current-person cookie
 
 **Checkpoint 0:** app boots, `/api/health` is 200, `pytest` passes, contracts reviewed by you.
 
@@ -172,7 +179,8 @@ async def recompute_matches(event_id: int) -> None
 | iPhones record audio as mp4, not webm | Med | `transcribe` passes the real filename/extension; Task 8 tests both |
 | Two people finish at once and both recompute Matches | Low | Last write wins; each run replaces the whole set for a person. `ponytail:` note in code |
 | Mock data shape drifts from what Apify really returns | Med | The real scraper maps Apify output onto `LinkedInProfile`; the mock already returns that model |
-| SQLite locks under background writes | Low | WAL mode, short transactions, one connection per request/task |
+| Two background tasks write at once and one change is lost | Med | Every read-modify-write goes through `db.transaction()` with one global lock; never hold a copy of the data across an AI call |
+| A crash mid-write corrupts the JSON file | Low | Write to a temp file, then rename it over the old one |
 
 ## Open questions
 
