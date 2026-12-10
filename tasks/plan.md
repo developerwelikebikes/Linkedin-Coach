@@ -164,7 +164,7 @@ Depends(db.current_person) -> dict                              # a copy of my r
 | G | 14 Matches + Icebreakers | `matching.py` |
 | H | 15 Notes | `notes.py` |
 
-**Checkpoint 2:** the whole demo works end to end with fake AI.
+**Checkpoint 2 (done):** the whole demo works end to end with fake AI.
 
 ### Phase 3: integration (one agent)
 - [ ] Task 16: Demo-flow test with fakes

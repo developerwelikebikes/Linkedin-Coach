@@ -309,12 +309,12 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 4. `await matching.recompute_matches(event_id)`.
 
 **Acceptance criteria:**
-- [ ] With `fake_ai`, after answering, status is `ready` with Summary, Suggestions and (Job seekers only) before-scores stored
-- [ ] Answering when not `asking` → 409; more than 2 answers → 422
-- [ ] A failing `build_profile` still ends in `ready` with a form-based Summary
+- [x] With `fake_ai`, after answering, status is `ready` with Summary, Suggestions and (Job seekers only) before-scores stored
+- [x] Answering when not `asking` → 409; more than 2 answers → 422
+- [x] A failing `build_profile` still ends in `ready` with a form-based Summary
 
 **Verification:**
-- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_answers.py -q`
+- [x] Tests pass: `.venv\Scripts\python -m pytest tests\test_answers.py -q`
 
 **Dependencies:** Task 5 (Task 7 and Task 14 through their contracts only)
 
@@ -336,12 +336,12 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 - Accepting updates my Summary right away: headline and about are replaced; skills and experience are appended.
 
 **Acceptance criteria:**
-- [ ] `after_scores`: accepted points add, ignored ones don't, capped at 100 (unit test)
-- [ ] Accepting a headline Suggestion changes the headline on my Person card
-- [ ] Someone else's Suggestion → 404
+- [x] `after_scores`: accepted points add, ignored ones don't, capped at 100 (unit test)
+- [x] Accepting a headline Suggestion changes the headline on my Person card
+- [x] Someone else's Suggestion → 404
 
 **Verification:**
-- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_profile.py -q`
+- [x] Tests pass: `.venv\Scripts\python -m pytest tests\test_profile.py -q`
 
 **Dependencies:** Tasks 3, 10
 
@@ -356,12 +356,12 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 **Description:** `recompute_matches(event_id)` loads every `ready` person in the event with `ready_briefs` and calls `coach.pick_matches` for each real (non-Sample) person, all at once with `asyncio.gather(..., return_exceptions=True)`. Read the briefs in one `transaction()`, make the AI calls outside it, then write all results in a second one. For each success it replaces that person's match records (rank, reason, Icebreaker); a failure keeps their old Matches and is logged. Add a `ponytail:` comment: two runs at once means the last write wins, which is fine at about 20 people.
 
 **Acceptance criteria:**
-- [ ] With `fake_ai`, every ready real person gets ≤ 3 match records, and Sample people get none
-- [ ] One failing `pick_matches` call doesn't affect the others
-- [ ] Running twice replaces records instead of duplicating them
+- [x] With `fake_ai`, every ready real person gets ≤ 3 match records, and Sample people get none
+- [x] One failing `pick_matches` call doesn't affect the others
+- [x] Running twice replaces records instead of duplicating them
 
 **Verification:**
-- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_matching.py -q`
+- [x] Tests pass: `.venv\Scripts\python -m pytest tests\test_matching.py -q`
 
 **Dependencies:** Task 3 (Task 7 through its contract)
 
@@ -376,12 +376,12 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 **Description:** `POST /api/people/{person_id}/notes` takes 1–500 characters. The recipient must be in my event and can't be me. It stores the Note and returns 201. Unread counts and reading are already in Task 10; this task proves the whole exchange works.
 
 **Acceptance criteria:**
-- [ ] Sending a Note raises the recipient's unread count on the map, and opening my card clears it
-- [ ] Sending to myself or to someone in another event, or with empty or > 500-character text → 4xx
-- [ ] Notes show on both people's cards in order
+- [x] Sending a Note raises the recipient's unread count on the map, and opening my card clears it
+- [x] Sending to myself or to someone in another event, or with empty or > 500-character text → 4xx
+- [x] Notes show on both people's cards in order
 
 **Verification:**
-- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_notes.py -q`
+- [x] Tests pass: `.venv\Scripts\python -m pytest tests\test_notes.py -q`
 
 **Dependencies:** Task 10
 
@@ -392,8 +392,8 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 **Estimated scope:** Small
 
 ## Checkpoint 2: after Phase 2
-- [ ] All 4 lanes merged; `.venv\Scripts\python -m pytest -q` passes
-- [ ] By hand with fake AI: join → answers → profile score → accept → map → card → Note works
+- [x] All 4 lanes merged; `.venv\Scripts\python -m pytest -q` passes
+- [x] By hand with fake AI: join → answers → profile score → accept → map → card → Note works
 - [ ] Review with you before integration
 
 ---
