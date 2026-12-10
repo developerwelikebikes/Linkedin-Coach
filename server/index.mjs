@@ -1,4 +1,4 @@
-// LinkedIn Coach API. Data lives in data/db.json (never committed).
+// TalentRoom API. Data lives in data/db.json (never committed).
 // Privacy rules: only a person's own profile, only after they agree,
 // never scrape other people, all event data deleted 24 h after the event ends.
 import express from "express";
@@ -626,4 +626,4 @@ if (fs.existsSync(dist)) {
 cleanup();
 setInterval(cleanup, 3600e3);
 const port = Number(process.env.PORT ?? 8787);
-app.listen(port, "0.0.0.0", () => console.log(`LinkedIn Coach API on http://localhost:${port} (Claude: ${hasClaude() ? "on" : "offline coach"}, Apify: ${process.env.APIFY_TOKEN ? "on" : "off"})`));
+app.listen(port, "0.0.0.0", () => console.log(`TalentRoom API on http://localhost:${port} (Claude: ${hasClaude() ? "on" : "offline coach"}, Apify: ${process.env.APIFY_TOKEN ? "on" : "off"})`));

@@ -13,7 +13,7 @@ export const QUESTIONS: { key: string; q: string; hint: string }[] = [
 ];
 
 const CONSENT =
-  "I agree that LinkedIn Coach reads my own public LinkedIn profile and shows my card to people at this event. Everything is deleted 24 hours after the event.";
+  "I agree that TalentRoom reads my own public LinkedIn profile and shows my card to people at this event. Everything is deleted 24 hours after the event.";
 
 export default function Join() {
   const { code = "" } = useParams();

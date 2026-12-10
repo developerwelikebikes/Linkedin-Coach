@@ -16,7 +16,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="top">
-        <Link to="/" className="brand">LinkedIn <b>Coach</b></Link>
+        <Link to="/" className="brand">Talent<b>Room</b></Link>
         {/* the 5 steps, in order */}
         <nav>
           <NavLink to="/me">Me</NavLink>
