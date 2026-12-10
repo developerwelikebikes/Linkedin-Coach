@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { joinLuma } from "./FindEvents";
 import { api, currentEvent } from "../api";
-import { NeedEvent } from "./Coach";
+import { useMyProfile } from "./Me";
 
 type Reason = { icon: string; text: string; kind: "build" | "interest" | "crowd" | "word" | "type" };
 type Ev = {
@@ -11,7 +11,7 @@ type Ev = {
   sold_out: boolean; guests: number; categories: string[]; cover: string | null; organiser: string | null;
   text?: string; score?: number; reasons?: Reason[];
 };
-type Data = { city: string; source: "luma" | "example"; fetched_at: string; to_build: string[]; crowd: { label: string; count: number }[]; picked: Ev[]; more: Ev[]; error: string | null };
+type Data = { city: string; source: "luma" | "example"; fetched_at: string; to_build: string[]; crowd: { label: string; count: number }[]; picked: Ev[]; more: Ev[]; error: string | null; based_on?: "event" | "profile"; target?: string | null };
 
 const CITIES = ["Munich", "Berlin", "Hamburg", "Cologne", "Frankfurt", "Vienna", "Zurich", "London", "Paris", "Amsterdam"];
 const SAVED = "lc_saved_events";
@@ -43,6 +43,7 @@ function downloadIcs(e: Ev) {
 
 export default function Events() {
   const ev = currentEvent();
+  const [profile] = useMyProfile();
   const [city, setCity] = useState<string>(() => localStorage.getItem("lc_city") ?? "");
   const [data, setData] = useState<Data | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,16 +56,15 @@ export default function Events() {
   const [showMore, setShowMore] = useState(false);
 
   async function load(c = city) {
-    if (!ev) return;
     setBusy(true); setError("");
     try {
-      const r: Data = await api(`/suggested-events?eventId=${ev.id}${c ? `&city=${encodeURIComponent(c)}` : ""}`);
+      const r: Data = await api(`/suggested-events?eventId=${ev?.id ?? ""}${c ? `&city=${encodeURIComponent(c)}` : ""}`);
       setData(r);
       if (!c) setCity(r.city);
     } catch (e: any) { setError(e.message); }
     finally { setBusy(false); }
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => { if (ev || profile) load(); }, [!!profile]);
 
   function pickCity(c: string) {
     setCity(c); localStorage.setItem("lc_city", c); setWhy(null); load(c);
@@ -90,11 +90,18 @@ export default function Events() {
     return [...m].sort((a, b) => b[1].n - a[1].n).slice(0, 8);
   }, [data]);
 
-  if (!ev) return <NeedEvent />;
+  if (!ev && profile === undefined) return <p className="muted" style={{ marginTop: 30 }}>Loading…</p>;
+  if (!ev && !profile) return (
+    <div className="card" style={{ marginTop: 30 }}>
+      <h2 style={{ marginTop: 0 }}>Events for you</h2>
+      <p>Save your profile first. Then we pick real upcoming events that fit what you do and what you want next.</p>
+      <Link className="btn" to="/me">Step 1: your profile →</Link>
+    </div>
+  );
   return (
     <div>
       <h1>Events for you</h1>
-      <p className="lead">Real upcoming events{data ? ` in ${data.city}` : ""}, picked for what you want to learn, what you like and what the people here share with you.</p>
+      <p className="lead">Real upcoming events{data ? ` in ${data.city}` : ""}, picked for what you want to learn and what you like{ev ? ", and what the people here share with you" : " (from your profile)"}.</p>
 
       <div className="maptools">
         <select value={CITIES.includes(city) ? city : "__other"} onChange={(e) => e.target.value !== "__other" && pickCity(e.target.value)} style={{ width: "auto" }} aria-label="City">
@@ -109,11 +116,13 @@ export default function Events() {
         <button className={`chip${onlySaved ? " on" : ""}`} onClick={() => setOnlySaved(!onlySaved)}>★ Saved {saved.size ? <b>{saved.size}</b> : null}</button>
       </div>
 
-      {data && (data.to_build.length > 0 || data.crowd.length > 0) && (
+      {data && (
+
         <div className="card soft small">
           {data.to_build.length > 0
             ? <div>🎯 <b>You want to learn:</b> {data.to_build.join(", ")}</div>
-            : <div>🎯 <Link to="/coach">Check your profile against a job ad</Link> and we also look for events that teach the skills you miss.</div>}
+            : <div>🎯 <Link to="/me">Get your profile tips</Link> and we also look for events that teach the skills you miss.</div>}
+          {data.target && <div style={{ marginTop: 4 }}>🧭 <b>Next for you:</b> {data.target} · <Link to="/me">change</Link></div>}
           {data.crowd.length > 0 && <div style={{ marginTop: 4 }}>👥 <b>People here share with you:</b> {data.crowd.map((c) => `${c.label} (${c.count})`).join(", ")}</div>}
         </div>
       )}

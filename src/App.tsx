@@ -21,9 +21,9 @@ export default function App() {
         <nav>
           <NavLink to="/me">Me</NavLink>
           <NavLink to="/" end>Event</NavLink>
+          {ev && <NavLink to="/map">People</NavLink>}
+          <NavLink to="/events">Events</NavLink>
           {ev && (<>
-            <NavLink to="/map">People</NavLink>
-            <NavLink to="/events">Events</NavLink>
             <NavLink to="/post">Post</NavLink>
             <NavLink to="/coach">Coach</NavLink>
           </>)}

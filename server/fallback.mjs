@@ -108,3 +108,63 @@ export function offlineFollowUp(me, other, card) {
   const first = other.display_name?.split(" ")[0] ?? "";
   return `Hi ${first}, thanks for the talk today${card?.in_common?.[0] ? ` about ${card.in_common[0]}` : ""}! ${me.role === "seeking" && card?.job_ad ? `I'm very interested in the ${card.job_ad} role – could we continue the conversation this week?` : "I'd be happy to stay in touch and help where I can."} Best, ${me.display_name ?? ""}`.trim();
 }
+
+// ---------- profile tips without a job ad: goal + target + upcoming events ----------
+const GOAL_LINE = {
+  seeking: (t) => `Open to ${t || "new roles"}`,
+  hiring: (t) => `Hiring${t ? `: ${t}` : ""}`,
+  networking: (t) => (t ? `Let's talk about ${t}` : "Happy to connect"),
+};
+
+/** Rule-based profile tips, used when Claude is not available. Only uses the person's own words. */
+export function offlineProfileTips(p, events = []) {
+  const pr = p.profile ?? {};
+  const q = p.quiz?.answers ?? {};
+  const goal = p.goal ?? "networking";
+  const target = (p.target ?? q.future ?? "").trim();
+  const mine = new Set(words(personText(p)));
+  const skills = pr.skills ?? [];
+  const top = (skills.length ? skills : String(q.skills ?? "").split(/[,;]/)).map((s) => String(s).trim()).filter(Boolean).slice(0, 3);
+  const headline = pr.headline || q.now || "";
+  const goalLine = GOAL_LINE[goal](target);
+  const targetWords = words(target).filter((w) => !STOP.has(w) && w.length > 3);
+  const shows = (txt) => targetWords.some((w) => words(txt).includes(w));
+
+  const checks = {
+    photo: !!(pr.photo || p.selfie), headline: headline.length > 10, about: (pr.about ?? "").length > 200,
+    skills: skills.length >= 5, experience: (pr.experience ?? []).length > 0,
+    goal: !target || shows(`${headline} ${pr.about ?? ""}`),
+  };
+  const weight = { photo: 10, headline: 20, about: 20, skills: 15, experience: 15, goal: 20 };
+  const before = Object.entries(checks).reduce((s, [k, ok]) => s + (ok ? weight[k] : 0), 0);
+
+  const s = [];
+  if (!checks.goal || !headline.includes(goalLine)) s.push({ id: "t1", section: "headline", current: headline || "(empty)",
+    suggested: [headline || "Your role", top.length ? top.join(" · ") : null, goalLine].filter(Boolean).join(" | "),
+    why: `People decide in one line. Say what you do and what you want: ${goalLine.toLowerCase()}.`, points: checks.goal ? 5 : weight.goal });
+  if (!checks.about) s.push({ id: "t2", section: "about", current: (pr.about || "(empty)").slice(0, 140),
+    suggested: `${headline ? `I work as ${headline}.` : ""} ${top.length ? `What I'm good at: ${top.join(", ")}.` : ""} ${goalLine}.`.trim(),
+    why: "Only the first two lines of About show. Put your goal there.", points: weight.about });
+  if (!checks.skills) {
+    const add = [...new Set(words(`${q.skills ?? ""} ${q.interests ?? ""} ${(pr.experience ?? []).map((e) => e.title).join(" ")}`))]
+      .filter((w) => !STOP.has(w) && !skills.some((x) => x.toLowerCase() === w)).slice(0, 4).map(title);
+    if (add.length) s.push({ id: "t3", section: "skills", current: skills.slice(0, 5).join(", ") || "(none)",
+      suggested: `Add: ${add.join(", ")}`, why: "You named these yourself. Listed skills are what search and recruiters filter on.", points: weight.skills });
+  }
+  if (!checks.photo) s.push({ id: "t4", section: "photo", current: "(no photo)", suggested: "Add a clear, friendly face photo",
+    why: "People at the event need to recognise you.", points: weight.photo });
+  if (goal === "seeking") s.push({ id: "t5", section: "open_to_work", current: "(unknown)",
+    suggested: `Turn on "Open to work" for recruiters only, with the role: ${target || "the role you want"}`,
+    why: "Recruiters filter on it. 'Recruiters only' keeps it private from your current employer.", points: 0 });
+
+  const after = Math.min(100, before + s.reduce((n, x) => n + x.points, 0));
+  return {
+    score_before: before, score_after: after, suggestions: s.slice(0, 5),
+    skills_to_build: targetWords.filter((w) => !mine.has(w)).slice(0, 4).map(title),
+    pitch: `Hi, I'm ${(p.display_name ?? "").split(" ")[0] || "…"}${headline ? `, ${headline}` : ""}. ${goalLine}${top.length ? `, especially around ${top.slice(0, 2).join(" and ")}` : ""}.`,
+    event_tips: events.slice(0, 3).map((e) => ({ event_id: e.id,
+      tip: goal === "hiring" ? "Bring the job link as a QR code and say the role in your first sentence."
+        : goal === "seeking" ? `Ask the hosts who is hiring. Lead with: ${goalLine}.`
+        : "Pick two people from the guest list and ask what they are building." })),
+  };
+}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, copy, currentEvent, Match } from "../api";
 import { NeedEvent } from "./Coach";
+import ConnectButton from "./Connect";
 
 export default function FollowUp() {
   const ev = currentEvent();
@@ -41,7 +42,7 @@ export default function FollowUp() {
           {busy[m.id] ? <p className="muted">Writing…</p> : <pre className="post">{m.follow_up}</pre>}
           <div className="row" style={{ marginTop: 10 }}>
             <button disabled={!m.follow_up || busy[m.id]} onClick={async () => { await copy(m.follow_up!); setCopied(m.id); setTimeout(() => setCopied(""), 1500); }}>{copied === m.id ? "Copied ✓" : "Copy"}</button>
-            {m.to?.linkedin_url && <a className="btn ghost" href={m.to.linkedin_url} target="_blank" rel="noreferrer">Open LinkedIn</a>}
+            <ConnectButton url={m.to?.linkedin_url} note={m.follow_up} />
             <button className="ghost" disabled={busy[m.id]} onClick={() => write(m)}>Write again</button>
           </div>
         </div>
