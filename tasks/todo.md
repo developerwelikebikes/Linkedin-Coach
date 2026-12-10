@@ -2,7 +2,7 @@
 
 Overview, contracts, API table and subagent lanes: [plan.md](plan.md). Product rules: [SPEC.md](../SPEC.md). Words: [CONTEXT.md](../CONTEXT.md).
 
-**Mocked, not built:** the Apify LinkedIn scraper (Task 4) and the events scraper (Task 19). Both read JSON files behind the real function signatures.
+**Mocked, not built:** the events scraper (Task 19), which reads a JSON file behind the real function signature. **The LinkedIn scraper is real (Task 20):** it calls Apify when `APIFY_TOKEN` is set, and falls back to Task 4's mock JSON files when it's empty, which is what the tests and offline dev use.
 
 **Setup (PowerShell, once):**
 
@@ -400,6 +400,27 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 
 ## Phase 3: integration (one agent)
 
+## Task 20: Real LinkedIn scraper (Apify)
+
+**Description:** Port Hans's hardened scraper from PR #1 (`server/apify.mjs`, `server/linkedin.mjs`) into `scrapers.scrape_linkedin`, keeping its signature. With `APIFY_TOKEN` set, it runs the actor `harvestapi~linkedin-profile-scraper` (no LinkedIn login cookie, about $0.004 a profile) through the Apify REST API with `httpx`: mode "Profile details no email", spend cap `maxTotalChargeUsd=0.05`, and a wait of at most 25 s so join's 30-second cutoff still holds. It reads the run's dataset, then deletes it so Apify keeps no copy (also when the run fails). `to_profile` maps the output onto `LinkedInProfile` and tolerates the sections the actor leaves out when they're empty. Interests aren't mapped: `LinkedInProfile` has no field for them, and the "Top Voices"/"People" groups are people the person follows, not topics. Without `APIFY_TOKEN`, Task 4's mock runs unchanged; tests and offline dev use it. Any Apify failure raises, and the join flow continues without LinkedIn.
+
+**Acceptance criteria:**
+- [x] Both real fixtures in `tests/fixtures/apify_linkedin_profiles.json` (one has no skills section) map onto `LinkedInProfile`, `years` included
+- [x] With faked HTTP: run → read → dataset deleted, the spend cap is sent, every failure raises, and the token appears in no error or log
+- [ ] A live run on a teammate's own public profile returns a filled profile in under 30 s
+
+**Verification:**
+- [x] Tests pass: `.venv\Scripts\python -m pytest tests\test_scrapers.py -q`
+- [ ] Manual check (needs `APIFY_TOKEN` in `.env`, costs about $0.004): `.venv\Scripts\python -c "import asyncio, time, dotenv; dotenv.load_dotenv(); from app import scrapers; t = time.time(); print(asyncio.run(scrapers.scrape_linkedin('<your own LinkedIn URL>'))); print(round(time.time() - t, 1), 's')"`
+
+**Dependencies:** Task 4 (Task 5 for the 30-second fallback)
+
+**Files likely touched:**
+- `app/scrapers.py`, `.env.example`
+- `tests/test_scrapers.py`, `tests/fixtures/apify_linkedin_profiles.json`
+
+**Estimated scope:** Small
+
 ## Task 16: Demo-flow test with fakes
 
 **Description:** One test, `tests/test_demo_flow.py`, plays the 6 demo steps from SPEC.md section 9 against a freshly seeded database with `fake_ai`:
@@ -436,7 +457,7 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 **Verification:**
 - [ ] Manual check: `.venv\Scripts\python scripts\smoke_ai.py --runs 5`
 
-**Dependencies:** Task 16
+**Dependencies:** Tasks 16, 20
 
 **Files likely touched:**
 - `app/coach.py`, `scripts/smoke_ai.py`
@@ -447,8 +468,9 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 
 **Description:** Configure a host with HTTPS, no sleeping and a persistent disk:
 - start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT`;
+- `OPENAI_API_KEY` and `APIFY_TOKEN` as the host's secrets (without `APIFY_TOKEN` the demo scrapes the mock, waiting `MOCK_SCRAPE_SECONDS`);
 - `DB_PATH` on the persistent disk;
-- `DEV_LOGIN=1` and `MOCK_SCRAPE_SECONDS=15` for the demo;
+- `DEV_LOGIN=1` for the demo;
 - `/api/health` as the health check.
 
 Run `seed.py` on the server. Write a short `README.md`: how to run locally, how to deploy, and the rehearsal steps (seed, dev-login Anna's phone, run the demo, `reset`). **Stop the server before running `seed.py` or `reset.py`, then start it again:** the server keeps the data in memory, so its next write would put the old data back.
@@ -461,7 +483,7 @@ Run `seed.py` on the server. Write a short `README.md`: how to run locally, how 
 **Verification:**
 - [ ] Manual check: `Invoke-RestMethod https://<your-host>/api/health`, then a restart test
 
-**Dependencies:** Task 17
+**Dependencies:** Tasks 17, 20
 
 **Files likely touched:**
 - `README.md`, the host's config file (if it needs one)

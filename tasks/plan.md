@@ -2,7 +2,7 @@
 
 ## Overview
 
-The backend for the hackathon demo in [SPEC.md](../SPEC.md): a FastAPI server with a JSON-file database, the Coach's AI steps (OpenAI through LangChain), OpenAI voice, the People map, Person cards, Notes and data deletion. **The LinkedIn scraper (Apify) and the events scraper are mocked**: they return data from JSON files, behind the same function signatures the real scrapers will use, so swapping them in later touches one file. The frontend is not in this plan; the backend serves whatever lands in `static/`.
+The backend for the hackathon demo in [SPEC.md](../SPEC.md): a FastAPI server with a JSON-file database, the Coach's AI steps (OpenAI through LangChain), OpenAI voice, the People map, Person cards, Notes and data deletion. **The events scraper is mocked**: it returns data from a JSON file, behind the same function signature the real scraper will use, so swapping it in later touches one file. **The LinkedIn scraper calls Apify** when `APIFY_TOKEN` is set, and reads the same kind of mock JSON files when it's empty (Task 20). The frontend is not in this plan; the backend serves whatever lands in `static/`.
 
 Detailed tasks with acceptance criteria: [todo.md](todo.md).
 
@@ -26,7 +26,8 @@ app/
   models.py     all shared Pydantic models (the contracts)                (Task 2)
   db.py         JSON store: transaction(), delete helpers, current_person (Task 3)
   coach.py      AI steps: questions, profile, matches, event picks        (stubs T2 → T6, T7, T19)
-  scrapers.py   MOCK LinkedIn scraper + MOCK events scraper               (stubs T2 → T4, T19)
+  scrapers.py   LinkedIn scraper (Apify, or mock without APIFY_TOKEN)     (stub T2 → T4 mock → T20)
+                + MOCK events scraper                                     (stub T2 → T19)
   voice.py      OpenAI speech-to-text and text-to-speech + their routes   (stub T2 → T8)
   join.py       join, /api/me, answers                                    (T5, T12)
   people.py     People map, Person card                                   (T10)
@@ -37,6 +38,7 @@ app/
 mocks/linkedin/*.json, mocks/events.json                                  (T4, T19)
 seed_data.json, scripts/seed.py, scripts/reset.py, scripts/smoke_ai.py    (T9, T17)
 tests/conftest.py + one test file per task
+tests/fixtures/apify_linkedin_profiles.json   trimmed real Apify output     (T20)
 ```
 
 ## Contracts (built in Phase 0, shared by every lane)
@@ -75,7 +77,7 @@ async def build_profile(form, profile, answers: list[str], job_ads: list[JobAd])
 async def pick_matches(me: PersonBrief, others: list[PersonBrief]) -> list[MatchOut]  # ≤ 3
 async def pick_events(me: PersonBrief, events: list[EventItem]) -> list[EventPick]   # ≤ 5
 
-# scrapers.py (MOCKS)
+# scrapers.py (LinkedIn: Apify or mock; events: mock)
 async def scrape_linkedin(url: str) -> LinkedInProfile | None
 async def fetch_events(city: str, days: int = 30) -> list[EventItem]
 
@@ -167,6 +169,7 @@ Depends(db.current_person) -> dict                              # a copy of my r
 **Checkpoint 2 (done):** the whole demo works end to end with fake AI.
 
 ### Phase 3: integration (one agent)
+- [ ] Task 20: Real LinkedIn scraper (Apify), ported from Hans's PR #1 (code and tests done; the live run is open)
 - [ ] Task 16: Demo-flow test with fakes
 - [ ] Task 17: Real-AI smoke run and prompt tuning
 - [ ] Task 18: Deploy setup and rehearsal checklist
@@ -197,7 +200,7 @@ Depends(db.current_person) -> dict                              # a copy of my r
 | AI steps too slow on stage | Med | Questions step at low reasoning effort; one call per step; latency printed in Task 17 |
 | iPhones record audio as mp4, not webm | Med | `transcribe` passes the real filename/extension; Task 8 tests both |
 | Two people finish at once and both recompute Matches | Low | Last write wins; each run replaces the whole set for a person. `ponytail:` note in code |
-| Mock data shape drifts from what Apify really returns | Med | The real scraper maps Apify output onto `LinkedInProfile`; the mock already returns that model |
+| Apify's real output drifts from what the mapping expects | Med | `scrapers.to_profile` maps it onto `LinkedInProfile`, tolerates left-out sections and is tested on two trimmed real runs; a failed or slow scrape (past 30 s) means the Coach goes on without LinkedIn (Task 20) |
 | Two background tasks write at once and one change is lost | Med | Every read-modify-write goes through `db.transaction()` with one global lock; never hold a copy of the data across an AI call |
 | A crash mid-write corrupts the JSON file | Low | Write to a temp file, then rename it over the old one |
 
