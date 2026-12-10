@@ -170,3 +170,10 @@ details summary::-webkit-details-marker { color: var(--muted); }
 .stepbody h3 { margin: 0 0 6px; }
 .steptag { color: var(--brand); font-weight: 700; font-size: 14px; margin: 20px 0 -16px; }
 .organizer { border: 1px dashed #c7d7fe; background: #f8faff; }
+
+/* Connect on LinkedIn */
+.btn.small { padding: 6px 12px; font-size: 15px; }
+.btn.connect { background: #0a66c2; color: #fff; display: inline-flex; align-items: center; gap: 6px; }
+.btn.connect:hover { background: #004182; }
+.btn.connect .in { background: #fff; color: #0a66c2; font-weight: 800; font-size: .8em; border-radius: 3px; padding: 0 4px; line-height: 1.35; }
+.connect-hint { flex-basis: 100%; margin: 4px 0 0; }

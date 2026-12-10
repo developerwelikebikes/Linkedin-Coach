@@ -20,12 +20,16 @@ export default function Home() {
 
       <ol className="steps">
         <Step n={1} title="Your profile" done={hasProfile} active={!hasProfile}>
-          {profile === undefined ? <p className="muted small">Loading…</p> : profile ? (
+          {profile === undefined ? <p className="muted small">Loading…</p> : profile ? (<>
             <div className="row" style={{ justifyContent: "space-between" }}>
               <ProfileChip p={profile} />
               <Link className="btn ghost small" to="/me">Edit</Link>
             </div>
-          ) : (<>
+            <p className="small" style={{ margin: "10px 0 0" }}>
+              {profile.tips ? <>🧭 Profile fit {profile.tips.score_before} → {profile.tips.score_after}. <Link to="/me">See your tips</Link></>
+                : <>🧭 <Link to="/me">Get tips</Link>: how to adapt your profile to what you want next.</>}
+            </p>
+          </>) : (<>
             <p className="muted small" style={{ marginTop: 0 }}>Paste your LinkedIn link once. No forms at every event.</p>
             <Link className="btn" to="/me">Set up my profile</Link>
           </>)}
@@ -56,9 +60,9 @@ export default function Home() {
           {ev && <Link className="btn" to="/map">Open the map</Link>}
         </Step>
 
-        <Step n={4} title="More events for you" done={false} active={!!ev} locked={!ev}>
-          <p className="muted small" style={{ marginTop: 0 }}>Real upcoming events, picked for what you want to learn and who you want to meet.</p>
-          {ev && <Link className="btn ghost" to="/events">See events</Link>}
+        <Step n={4} title="More events for you" done={false} active={hasProfile} locked={!hasProfile}>
+          <p className="muted small" style={{ marginTop: 0 }}>Real upcoming events, picked from your profile for what you want to learn and who you want to meet.</p>
+          {hasProfile && <Link className="btn ghost" to="/events">See events</Link>}
         </Step>
 
         <Step n={5} title="Post about it" done={false} active={!!ev} locked={!ev}>

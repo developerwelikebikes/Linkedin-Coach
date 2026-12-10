@@ -10,7 +10,7 @@ import { askClaude, hasClaude } from "./claude.mjs";
 import { isLumaUrl, fetchLumaEvent } from "./luma.mjs";
 import { sharedLinks, commonTopics } from "./common.mjs";
 import { cityName, cityEvents, rankEvents, exampleEvents, lumaSlug } from "./events.mjs";
-import { offlineScore, offlineMatches, offlineGoingPost, offlineFollowUp } from "./fallback.mjs";
+import { offlineScore, offlineMatches, offlineGoingPost, offlineFollowUp, offlineProfileTips } from "./fallback.mjs";
 
 const app = express();
 app.use(express.json({ limit: "200kb" }));
@@ -146,7 +146,8 @@ app.post("/api/join-event", auth, wrap(async (req, res) => {
 const myProfile = (uid) => (db().profiles ??= []).find((p) => p.user_id === uid) ?? null;
 const profileOut = (p) => p && ({ display_name: p.display_name, linkedin_url: p.linkedin_url, quiz: p.quiz,
   photo: photoUrl(p), headline: p.profile?.headline ?? null, skills: (p.profile?.skills ?? []).slice(0, 12),
-  location: p.profile?.location ?? null, from_linkedin: !!p.profile, updated_at: p.updated_at });
+  location: p.profile?.location ?? null, from_linkedin: !!p.profile, updated_at: p.updated_at,
+  goal: p.goal ?? null, target: p.target ?? null, tips: p.tips ?? null });
 
 app.get("/api/profile", auth, (req, res) => res.json({ profile: profileOut(myProfile(req.uid)) }));
 
@@ -481,23 +482,31 @@ app.post("/api/events/from-luma", auth, wrap(async (req, res) => {
 }));
 
 // ---------- events for you (real upcoming Luma events, ranked for me) ----------
-app.get("/api/suggested-events", auth, wrap(async (req, res) => {
-  const me = myRow(req.query.eventId, req.uid);
-  if (!me) return res.status(403).json({ error: "Join the event first" });
-  const event = db().events.find((e) => e.id === me.event_id);
-  const city = cityName(req.query.city) ?? cityName(me.profile?.city) ?? cityName(event?.city) ?? "Munich";
+// My saved profile in the shape of a participant row, so the event ranking works without joining an event.
+const profileAsMe = (p) => p && ({ ...p, id: null, event_id: null, role: ROLES.includes(p.goal) ? p.goal : "networking",
+  quiz: { ...(p.quiz ?? {}), answers: { ...(p.quiz?.answers ?? {}), ...(p.target ? { target: p.target } : {}) } } });
+const cityOf = (q, me, event) => cityName(q) ?? cityName(String(me?.profile?.location ?? "").split(",")[0].replace(/^greater /i, "").replace(/ (metropolitan )?(area|region)$/i, "")) ?? cityName(event?.city) ?? "Munich";
 
-  let entry, error = null;
-  try { entry = await cityEvents(db(), save, city); }
+async function eventsFor(city) {
+  try { return { entry: await cityEvents(db(), save, city), error: null }; }
   catch (e) {
     console.warn("suggested-events:", e.message);
-    error = "Could not load Luma events right now, showing examples.";
-    entry = { city, source: "example", fetched_at: now(), events: exampleEvents(city) };
+    return { entry: { city, source: "example", fetched_at: now(), events: exampleEvents(city) }, error: "Could not load Luma events right now, showing examples." };
   }
+}
 
-  // what I want to learn: skills to build from my profile checks
-  const toBuild = [...new Set(db().profile_scores.filter((s) => s.participant_id === me.id)
-    .flatMap((s) => s.next_steps?.skills_to_build ?? []))].slice(0, 8);
+app.get("/api/suggested-events", auth, wrap(async (req, res) => {
+  // joined an event: use that card and the crowd; otherwise the saved profile (step 1) is enough
+  const saved = myProfile(req.uid);
+  const me = myRow(req.query.eventId, req.uid) ?? profileAsMe(saved);
+  if (!me) return res.status(403).json({ error: "Save your profile first" });
+  const event = me.event_id ? db().events.find((e) => e.id === me.event_id) : null;
+  const city = cityOf(req.query.city, me, event);
+  const { entry, error } = await eventsFor(city);
+
+  // what I want to learn: skills to build from my profile checks and my profile tips
+  const toBuild = [...new Set([...(me.id ? db().profile_scores.filter((s) => s.participant_id === me.id)
+    .flatMap((s) => s.next_steps?.skills_to_build ?? []) : []), ...(saved?.tips?.skills_to_build ?? [])])].slice(0, 8);
   // what the people at today's event share with me
   const cards = new Map(db().matches.filter((m) => m.from_id === me.id).map((m) => [m.to_id, m.card]));
   const counts = new Map();
@@ -506,7 +515,64 @@ app.get("/api/suggested-events", auth, wrap(async (req, res) => {
   const crowd = [...counts].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count).slice(0, 10);
 
   const { picked, more } = rankEvents(me, entry.events, { toBuild, crowd });
-  res.json({ city, source: entry.source, fetched_at: entry.fetched_at, to_build: toBuild, crowd: crowd.slice(0, 6), picked, more, error });
+  res.json({ city, source: entry.source, fetched_at: entry.fetched_at, to_build: toBuild, crowd: crowd.slice(0, 6), picked, more, error,
+    based_on: me.id ? "event" : "profile", goal: me.role, target: saved?.target ?? null });
+}));
+
+// ---------- how to adapt my profile: no job ad needed, just my goal and the events ahead ----------
+const TIPS_PROMPT = `You are a LinkedIn profile coach. There is no job ad. You get the PERSON (profile, quiz answers),
+their GOAL (seeking = looking for a job, hiring = looking for people, networking = meeting people) and TARGET (what they want next, may be empty),
+and EVENTS: upcoming events that fit them.
+JSON: { "score_before": 0-100 (how clearly the profile shows who they are and what they want),
+  "suggestions": [{ "id": "t1", "section": "headline|about|skills|experience|featured|photo|open_to_work",
+                    "current": "...", "suggested": "ready-to-paste text", "why": "one short sentence", "points": number }],
+  "score_after": 0-100 if all suggestions are accepted,
+  "skills_to_build": ["max 4 skills the target needs that the profile does not show yet"],
+  "pitch": "two sentences to introduce yourself at these events",
+  "event_tips": [{ "event_id": "id from EVENTS", "tip": "one sentence: why go and what to do there" }] }
+3 to 5 suggestions, most important first. Max 3 event_tips.
+Only suggest what is true for this person. Never invent experience, skills, numbers or employers.
+Write suggested text in the language of the person's profile. Short, plain words.
+The points of all suggestions must add up to score_after minus score_before.`;
+
+app.post("/api/profile/tips", auth, wrap(async (req, res) => {
+  const p = myProfile(req.uid);
+  if (!p) return res.status(404).json({ error: "Save your profile first" });
+  const { goal, target, city: askCity } = req.body ?? {};
+  if (ROLES.includes(goal)) p.goal = goal;
+  if (typeof target === "string") p.target = target.trim().slice(0, 160) || null;
+  const me = profileAsMe(p);
+  const city = cityOf(askCity, me);
+
+  // events: a fresh fetch can take a minute; give it 3 s and let it finish in the background for /events
+  const quick = await Promise.race([eventsFor(city), new Promise((r) => setTimeout(() => r(null), 3000))]);
+  const rank = (toBuild) => quick ? rankEvents(me, quick.entry.events, { toBuild }).picked : [];
+  const before = rank(p.tips?.skills_to_build ?? []).slice(0, 5);
+
+  let out, coach = "claude";
+  try {
+    const { job_ads, id, ...person } = forAI(me);
+    out = await askClaude(TIPS_PROMPT, JSON.stringify({ PERSON: person, GOAL: me.role, TARGET: p.target ?? "",
+      EVENTS: before.map((e) => ({ id: e.id, name: e.name, start: e.start, categories: e.categories, about: e.text?.slice(0, 400) })) }));
+    if (typeof out.score_before !== "number" || !Array.isArray(out.suggestions)) throw new Error("Bad JSON shape");
+  } catch (e) {
+    console.warn("profile-tips offline:", e.message);
+    out = offlineProfileTips(me, before); coach = "offline";
+  }
+  const suggestions = out.suggestions.slice(0, 5).map((s, i) => ({ id: s.id ?? `t${i + 1}`, section: String(s.section ?? "profile"),
+    current: String(s.current ?? ""), suggested: String(s.suggested ?? ""), why: String(s.why ?? ""), points: Math.max(0, Math.round(Number(s.points) || 0)) }));
+  const score_before = Math.max(0, Math.min(100, Math.round(out.score_before)));
+  p.tips = { score_before, score_after: Math.min(100, score_before + suggestions.reduce((a, s) => a + s.points, 0)), suggestions,
+    skills_to_build: (out.skills_to_build ?? []).map(String).slice(0, 4), pitch: String(out.pitch ?? ""),
+    event_tips: (out.event_tips ?? []).filter((t) => before.some((e) => e.id === t.event_id)).slice(0, 3),
+    goal: me.role, target: p.target ?? null, city, coach, at: now() };
+  save();
+  // re-rank with the new skills to build, so the events teach what the tips say is missing
+  const ranked = quick ? rank(p.tips.skills_to_build) : [];
+  const tipped = p.tips.event_tips.map((t) => ranked.find((e) => e.id === t.event_id) ?? before.find((e) => e.id === t.event_id)).filter(Boolean);
+  const events = [...tipped, ...ranked.filter((e) => !tipped.includes(e))].slice(0, 3)
+    .map(({ text, ...e }) => ({ ...e, tip: p.tips.event_tips.find((t) => t.event_id === e.id)?.tip ?? null }));
+  res.json({ tips: p.tips, events, events_loading: !quick });
 }));
 
 // ---------- continue on another device (like WhatsApp Web) ----------

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, copy, currentEvent, Link, Match, Participant, Role, ROLE_COLOR, ROLE_LABEL } from "../api";
 import { NeedEvent } from "./Coach";
+import ConnectButton from "./Connect";
 
 // The people map. Two views of the same people:
 //  - Radar: you in the middle, your best 5 close, everyone else further out.
@@ -421,6 +422,7 @@ export default function MapPage() {
               {selMatch && <button className={`small ${selMatch.met ? "" : "ghost"}`} style={selMatch.met ? { background: "var(--green)" } : undefined}
                 onClick={async () => { const r = await api(`/matches/${selMatch.id}`, { method: "PATCH", body: { met: !selMatch.met } }); setMatches((all) => all.map((x) => (x.id === selMatch.id ? { ...x, met: r.match.met } : x))); }}>
                 {selMatch.met ? "✓ We met" : "We met"}</button>}
+              <ConnectButton small url={sel.linkedin_url} note={selMatch?.card?.linkedin_note} />
               <button className="ghost small" onClick={() => focusOn(sel.id)}>🔍 Zoom</button>
             </div>
           </div>
@@ -564,7 +566,7 @@ function OtherCard({ p, mePhoto, busy, onRefresh }: { p: Participant; mePhoto: s
       <p className="muted small">Not in your best 5 right now.</p>
       <div className="row">
         <button className="ghost" disabled={busy} onClick={onRefresh}>Refresh my best 5</button>
-        {p.linkedin_url && <a className="btn ghost" href={p.linkedin_url} target="_blank" rel="noreferrer">Open LinkedIn</a>}
+        <ConnectButton url={p.linkedin_url} />
       </div>
     </div>
   );
@@ -573,7 +575,6 @@ function OtherCard({ p, mePhoto, busy, onRefresh }: { p: Participant; mePhoto: s
 function PersonCard({ match, person, mePhoto, onChange }: { match: Match; person: Participant; mePhoto: string | null; onChange: (m: Match) => void }) {
   const c = match.card ?? {};
   const [copied, setCopied] = useState(false);
-  const [opened, setOpened] = useState(false);
   async function toggleMet() {
     const r = await api(`/matches/${match.id}`, { method: "PATCH", body: { met: !match.met } });
     onChange(r.match);
@@ -600,13 +601,9 @@ function PersonCard({ match, person, mePhoto, onChange }: { match: Match; person
       {c.linkedin_note && (<><h3 style={{ marginTop: 14 }}>LinkedIn note</h3><pre className="post">{c.linkedin_note}</pre></>)}
       <div className="row" style={{ marginTop: 14 }}>
         {c.linkedin_note && <button onClick={async () => { await copy(c.linkedin_note!); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied ✓" : "Copy LinkedIn note"}</button>}
-        {/* LinkedIn has no way to pre-fill its message box from outside, so copy the note
-            in the same click (before the new tab takes focus) and tell the user to paste. */}
-        {match.to?.linkedin_url && <a className="btn ghost" href={match.to.linkedin_url} target="_blank" rel="noreferrer"
-          onClick={() => { if (c.linkedin_note) { copy(c.linkedin_note); setOpened(true); } }}>{c.linkedin_note ? "Open LinkedIn + copy note" : "Open LinkedIn"}</a>}
+        <ConnectButton url={match.to?.linkedin_url ?? person.linkedin_url} note={c.linkedin_note} />
         <button className={match.met ? "" : "ghost"} style={match.met ? { background: "var(--green)" } : undefined} onClick={toggleMet}>{match.met ? "✓ We met" : "We met"}</button>
       </div>
-      {opened && <p className="small muted" style={{ marginBottom: 0 }}>Note copied. On LinkedIn press <b>Message</b> (or <b>Connect → Add a note</b>) and paste with Ctrl+V.</p>}
     </div>
   );
 }
