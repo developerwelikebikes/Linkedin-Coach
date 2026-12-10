@@ -3,6 +3,7 @@
 // The recruiter is a made-up person with quiz answers only: we never read
 // anyone's LinkedIn profile without their own OK.
 import fs from "node:fs";
+import path from "node:path";
 import { tables, save, uuid, now } from "./db.mjs";
 
 function todayEndBerlin() {
@@ -47,7 +48,7 @@ if (process.argv.includes("--recruiter")) {
   } else console.log("Test recruiter exists", p.id);
 }
 // --crowd: 10 made-up people so the map has something to show in a demo.
-// Fictional names and companies, no photos (the map shows initials for them).
+// Fictional names and companies; photos are AI portraits of people who do not exist.
 if (process.argv.includes("--crowd")) {
   const P = (n, role, city, headline, companies, school, skills, interests, languages = ["German", "English"]) => ({
     n, role, profile: { name: n, headline, city, location: `${city}, Germany`, photo: null,
@@ -80,8 +81,11 @@ if (process.argv.includes("--crowd")) {
     const userId = `00000000-0000-4000-8000-0000000c${String(i).padStart(4, "0")}`;
     let row = db.participants.find((r) => r.event_id === event.id && r.user_id === userId);
     if (row) return;
+    // AI-generated portraits of people who do not exist (server/fixtures/crowd/<first name>.jpg)
+    const face = path.join(import.meta.dirname, "fixtures", "crowd", `${x.n.split(" ")[0].toLowerCase()}.jpg`);
+    const selfie = fs.existsSync(face) ? `data:image/jpeg;base64,${fs.readFileSync(face).toString("base64")}` : null;
     row = { id: uuid(), event_id: event.id, user_id: userId, role: x.role, display_name: x.n, linkedin_url: null,
-      consent_at: now(), expires_at: exp, created_at: now(), profile: x.profile, quiz: null };
+      consent_at: now(), expires_at: exp, created_at: now(), profile: x.profile, quiz: null, selfie, selfie_at: selfie ? now() : undefined };
     db.participants.push(row);
     if (x.role === "hiring") db.job_ads.push({ id: uuid(), event_id: event.id, participant_id: row.id,
       title: { "Jonas W.": "Senior Full-stack Engineer (m/f/d)", "Elena G.": "Product Manager Mobility (m/f/d)", "Nora P.": "Store Lead Munich (m/f/d)" }[x.n],
