@@ -49,7 +49,7 @@ def main() -> None:
     event_id = seed(json.loads(SEED_FILE.read_text(encoding="utf-8")))
     base = os.environ.get("BASE_URL", "http://127.0.0.1:8000")
     print(f"Event id: {event_id}")
-    print(f"Join: POST {base}/api/events/{event_id}/join")
+    print(f"Join link (the QR code points here): {base}/?event={event_id}")
     print("Dev login (needs DEV_LOGIN=1 on the server):")
     with db.read() as data:
         for p in data["people"]:

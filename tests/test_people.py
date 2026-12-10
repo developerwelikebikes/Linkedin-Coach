@@ -49,11 +49,11 @@ def test_card_shows_icebreaker_only_for_my_matches(client):
     ids = setup_event()
     client.cookies.set("token", ids["Hans"]["token"])
     anna = client.get(f"/api/people/{ids['Anna']['id']}").json()
-    assert anna["icebreaker"] == ICEBREAKER
+    assert anna["icebreaker"] == ICEBREAKER and anna["reason"] == "r"
     assert anna["about"]["headline"] == "Workshop lead"
     assert anna["about"]["job_ad"] == "Bike mechanic at BikeCo"
     sam = client.get(f"/api/people/{ids['Sam']['id']}").json()
-    assert sam["icebreaker"] is None
+    assert sam["icebreaker"] is None and sam["reason"] is None
     assert sam["about"]["is_sample"] is True and sam["about"]["headline"] == ""  # no Summary tolerated
 
 

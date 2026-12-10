@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from app import coach, db, matching, scrapers
 from app.models import JobAd, JoinForm, LinkedInProfile, ProfileResult, Summary
+from app.profile import with_suggestions
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -31,6 +32,16 @@ def _ended(ends_at: str) -> bool:
     if end.tzinfo is None:
         end = end.replace(tzinfo=timezone.utc)
     return end < datetime.now(timezone.utc)
+
+
+@router.get("/api/events/{event_id}")
+def event_info(event_id: int):
+    """What the Join screen shows before anyone has a cookie: the event's name and city."""
+    with db.read() as data:
+        event = db.event(data, event_id)
+        if event is None:
+            raise HTTPException(status_code=404, detail="Event not found")
+        return {"id": event["id"], "name": event["name"], "city": event["city"], "ended": _ended(event["ends_at"])}
 
 
 @router.post("/api/events/{event_id}/join")
@@ -158,7 +169,6 @@ async def build_my_profile(person_id: int) -> None:
         me = db.person(data, person_id)
         if me is None:
             return  # they left meanwhile
-        me["summary"] = result.summary.model_dump()
         me["scores"] = [s.model_dump() for s in result.scores]
         for s in result.suggestions:
             data["suggestions"].append(
@@ -168,8 +178,11 @@ async def build_my_profile(person_id: int) -> None:
                     "field": s.field,
                     "text": s.text,
                     "points": [p.model_dump() for p in s.points],
-                    "state": "open",
+                    "state": "accepted",  # accepted from the start; the person can only deny one (profile.py)
                 }
             )
+        mine = [s for s in data["suggestions"] if s["person_id"] == person_id]
+        me["summary_before"] = result.summary.model_dump()  # as the Coach wrote it; denying falls back to it
+        me["summary"] = with_suggestions(me["summary_before"], mine)
         me["status"] = "ready"
     await matching.recompute_matches(event_id)

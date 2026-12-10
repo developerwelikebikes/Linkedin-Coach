@@ -5,6 +5,12 @@ def test_health(client):
     assert client.get("/api/health").json() == {"ok": True}
 
 
+def test_the_frontend_is_served(client):
+    assert '<main id="app">' in client.get("/").text
+    for path in ("/app.js", "/app.css"):
+        assert client.get(path).status_code == 200
+
+
 def test_every_feature_router_is_included():
     from app import cleanup, join, notes, people, profile, voice
 

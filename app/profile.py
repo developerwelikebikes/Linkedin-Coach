@@ -20,6 +20,19 @@ def after_scores(scores: list[dict], suggestions: list[dict]) -> list[dict]:
     ]
 
 
+def with_suggestions(summary: dict, suggestions: list[dict]) -> dict:
+    """The Summary others see: the Coach's Summary plus every accepted Suggestion."""
+    out = dict(summary)
+    accepted = [s for s in suggestions if s["state"] == "accepted"]
+    # A new headline or About replaces the old one first; skills and experience are then added to the About.
+    for s in sorted(accepted, key=lambda s: s["field"] not in ("headline", "about")):
+        if s["field"] in ("headline", "about"):
+            out[s["field"]] = s["text"]
+        else:
+            out["about"] = f"{out['about']}\n{s['text']}".strip()
+    return out
+
+
 def _mine(data: dict, person_id: int) -> list[dict]:
     return [s for s in data["suggestions"] if s["person_id"] == person_id]  # appended, so oldest first
 
@@ -50,30 +63,19 @@ def my_profile(me: dict = Depends(db.current_person)):
     }
 
 
-def _decide(suggestion_id: int, me: dict, state: str) -> dict:
+@router.post("/api/me/suggestions/{suggestion_id}/deny")
+def deny(suggestion_id: int, me: dict = Depends(db.current_person)):
+    """Every Suggestion starts accepted (join.py). Denying one takes its points and its text back out."""
     with db.transaction() as data:
-        s = next((s for s in _mine(data, me["id"]) if s["id"] == suggestion_id), None)
+        mine = _mine(data, me["id"])
+        s = next((s for s in mine if s["id"] == suggestion_id), None)
         if s is None:
             raise HTTPException(status_code=404, detail="Not your Suggestion")
-        if s["state"] != "open":  # so accepting twice can't append the text twice
-            raise HTTPException(status_code=409, detail=f"Already {s['state']}")
-        s["state"] = state
+        if s["state"] != "accepted":
+            raise HTTPException(status_code=409, detail="Already denied")
+        s["state"] = "denied"
         person = db.person(data, me["id"])
-        summary = person["summary"]
-        if state == "accepted" and summary:
-            if s["field"] in ("headline", "about"):
-                summary[s["field"]] = s["text"]
-            else:  # skills, experience
-                summary["about"] = f"{summary['about']}\n{s['text']}".strip()
+        if person.get("summary_before"):  # missing for people who joined before Suggestions were accepted for them
+            person["summary"] = with_suggestions(person["summary_before"], mine)
         # Matches are not recomputed here (SPEC section 4).
-        return {"scores": _scores(data, person)}
-
-
-@router.post("/api/me/suggestions/{suggestion_id}/accept")
-def accept(suggestion_id: int, me: dict = Depends(db.current_person)):
-    return _decide(suggestion_id, me, "accepted")
-
-
-@router.post("/api/me/suggestions/{suggestion_id}/ignore")
-def ignore(suggestion_id: int, me: dict = Depends(db.current_person)):
-    return _decide(suggestion_id, me, "ignored")
+        return {"scores": _scores(data, person), "summary": person["summary"]}

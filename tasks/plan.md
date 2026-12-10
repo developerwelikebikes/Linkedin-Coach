@@ -107,15 +107,18 @@ Depends(db.current_person) -> dict                              # a copy of my r
 | Method | Path | Task | What it does |
 |---|---|---|---|
 | GET | `/api/health` | 1 | liveness check |
+| GET | `/api/events/{event_id}` | frontend | the event's name and city for the Join screen; needs no cookie |
 | POST | `/api/events/{event_id}/join` | 5 | Join form → person + cookie; starts scrape and questions |
 | GET | `/api/me` | 5 | my status, my questions, my basics |
 | POST | `/api/me/answers` | 12 | answers → profile step → `ready` → Matches recomputed |
 | GET | `/api/me/questions/{i}/audio` | 8 | question *i* as mp3 (cached) |
 | POST | `/api/voice/transcribe` | 8 | recorded audio → text |
+| GET | `/api/me/intro/audio` · `/api/me/outro/audio` | 21 | not built yet: the Coach's spoken hello and goodbye (fixed text with my name, no AI call) |
+| POST | `/api/voice/session` | 21 | not built yet: a short-lived OpenAI token for live transcription, so the real key stays on the server |
 | GET | `/api/me/profile` | 13 | my Suggestions and Profile scores |
-| POST | `/api/me/suggestions/{id}/accept` · `/ignore` | 13 | returns new scores; accepting updates my Summary |
+| POST | `/api/me/suggestions/{id}/deny` | 13 | every Suggestion starts accepted; denying one returns the new scores and my Summary without it |
 | GET | `/api/events/{event_id}/map` | 10 | everyone on the map, my Match ranks, my unread Notes count |
-| GET | `/api/people/{person_id}` | 10 | Person card: About them, Icebreaker if a Match, Notes between us (marks them read) |
+| GET | `/api/people/{person_id}` | 10 | Person card: About them, the reason and Icebreaker if a Match, Notes between us (marks them read) |
 | POST | `/api/people/{person_id}/notes` | 15 | send a Note |
 | DELETE | `/api/me` | 11 | Leave event / Start over: delete my data, clear cookie |
 | GET | `/api/dev/login/{token}` | 10 | demo only (`DEV_LOGIN=1`): act as a seeded person, e.g. Anna's phone |
@@ -162,7 +165,7 @@ Depends(db.current_person) -> dict                              # a copy of my r
 | Lane | Task | Files it owns |
 |---|---|---|
 | A | 12 Answers → Profile step | `join.py` |
-| F | 13 Suggestions, Profile score, accept/ignore | `profile.py` |
+| F | 13 Suggestions, Profile score, deny | `profile.py` |
 | G | 14 Matches + Icebreakers | `matching.py` |
 | H | 15 Notes | `notes.py` |
 
@@ -172,6 +175,7 @@ Depends(db.current_person) -> dict                              # a copy of my r
 - [x] Task 20: Real LinkedIn scraper (Apify), ported from Hans's PR #1 (live run: 10.8 s, $0.004)
 - [x] Task 16: Demo-flow test with fakes
 - [x] Task 17: Real-AI smoke run (gpt-5.4-mini, 6 runs on 2026-12-10: questions 1.7–3.1 s, profile 12.5–33.3 s, matches 7.7–12.5 s; Anna #1 in 6 of 6). Scoring tuned to judge the profile as written (headline and About weigh most): Hans now climbs 40–54 → 80 when he accepts every Suggestion, Anna still #1 in 3 of 3
+- [ ] Task 21: Hands-free voice conversation with live transcription (the user's design from a side chat on 2026-12-10; in progress)
 - [ ] Task 18: Deploy setup and rehearsal checklist (README written; hosting provider still open)
 
 **Checkpoint 3:** the demo works with real OpenAI on the deployed HTTPS URL.
@@ -206,7 +210,7 @@ Depends(db.current_person) -> dict                              # a copy of my r
 
 ## Open questions
 
-- **Who builds the frontend?** It needs the API table above. The backend serves `static/` either way.
+- ~~Who builds the frontend?~~ Built on 2026-12-10 in `static/` (plain HTML, CSS and JS), styled after continuance.ai. Not yet tried on a real phone, where the microphone needs HTTPS.
 - **Which OpenAI chat model?** Lane B set `MODEL = "gpt-5.4-mini"` in `coach.py` (fast, takes `reasoning_effort`, not deprecated in the installed SDK). Confirm it before Task 17. Voice uses `gpt-transcribe` and `gpt-4o-mini-tts`; every text-to-speech model in the SDK is marked deprecated (shutdown 2027-01-06), so swap `SPEECH_MODEL` in `voice.py` when a successor ships.
 - **Event picks (Task 19) were "Later" in the spec.** You asked for every feature, so it's in, as the last phase. Drop it if time runs short.
 - **Hosting provider:** needs HTTPS, no sleeping and a persistent disk (Task 18).

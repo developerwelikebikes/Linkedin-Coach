@@ -27,13 +27,11 @@ def test_the_whole_demo(client, monkeypatch):
     client.post("/api/me/answers", json={"answers": [spoken] * len(me["questions"])})
     assert client.get("/api/me").json()["status"] == "ready"
 
-    # 3. Profile: a score for Anna's job ad that climbs as he accepts every Suggestion.
+    # 3. Profile: every Suggestion is accepted for him, so his score for Anna's job ad has climbed.
     profile = client.get("/api/me/profile").json()
-    before = next(s for s in profile["scores"] if s["job_ad_id"] == anna_id)["before"]
-    for suggestion in profile["suggestions"]:
-        scores = client.post(f"/api/me/suggestions/{suggestion['id']}/accept").json()["scores"]
-    after = next(s for s in scores if s["job_ad_id"] == anna_id)["after"]
-    assert after > before
+    assert profile["suggestions"] and all(s["state"] == "accepted" for s in profile["suggestions"])
+    score = next(s for s in profile["scores"] if s["job_ad_id"] == anna_id)
+    assert score["after"] > score["before"]
 
     # 4. People map: Hans is on it, and Anna is his #1 Match.
     people = client.get(f"/api/events/{event_id}/map").json()["people"]

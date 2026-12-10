@@ -18,7 +18,7 @@ def test_leave_deletes_me_and_everything_hanging_off_me(client, monkeypatch):
         data["events"].append({"id": 1, "name": "Demo", "city": "Munich", "starts_at": "", "ends_at": ""})
         me = db.add_person(data, event_id=1, name="Hans", intent="job_seeker")
         anna = db.add_person(data, event_id=1, name="Anna", intent="recruiter", job_ad="Bike mechanic")
-        data["suggestions"].append({"id": 1, "person_id": me["id"], "field": "headline", "text": "", "points": [], "state": "open"})
+        data["suggestions"].append({"id": 1, "person_id": me["id"], "field": "headline", "text": "", "points": [], "state": "accepted"})
         data["matches"] += [
             {"person_id": me["id"], "other_id": anna["id"], "rank": 1, "reason": "", "icebreaker": {}},
             {"person_id": anna["id"], "other_id": me["id"], "rank": 1, "reason": "", "icebreaker": {}},
@@ -55,7 +55,7 @@ def test_purge_expired_deletes_only_events_ended_over_24h_ago(db_path):
         for event_id, ends_at in ends.items():
             data["events"].append({"id": event_id, "name": "", "city": "", "starts_at": "", "ends_at": ends_at})
             p = db.add_person(data, event_id=event_id, name=f"P{event_id}", intent="networker")
-            data["suggestions"].append({"id": event_id, "person_id": p["id"], "field": "headline", "text": "", "points": [], "state": "open"})
+            data["suggestions"].append({"id": event_id, "person_id": p["id"], "field": "headline", "text": "", "points": [], "state": "accepted"})
             data["notes"].append({"id": event_id, "event_id": event_id, "from_id": p["id"], "to_id": p["id"], "text": "", "sent_at": "", "read_at": None})
 
     assert cleanup.purge_expired(now) == 2

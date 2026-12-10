@@ -334,6 +334,7 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 - A pure `after_scores(before, suggestions)` adds the points of accepted Suggestions, capped at 100.
 - `POST /api/me/suggestions/{id}/accept` and `/ignore` work only on my own Suggestions and return the new scores.
 - Accepting updates my Summary right away: headline and about are replaced; skills and experience are appended.
+- **Changed on 2026-12-10 (the user's call):** every Suggestion is accepted automatically by the Profile step, and the only choice is `POST /api/me/suggestions/{id}/deny`, which takes the points and the text back out. `/accept` and `/ignore` are gone.
 
 **Acceptance criteria:**
 - [x] `after_scores`: accepted points add, ignored ones don't, capped at 100 (unit test)
@@ -463,6 +464,38 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 - `app/coach.py`, `scripts/smoke_ai.py`
 
 **Estimated scope:** Small
+
+## Task 21: Hands-free voice conversation with live transcription
+
+**Status:** in progress (started 2026-12-10). The design is the user's, from a side chat on 2026-12-10.
+
+**Description:** The Coach's questions become one spoken conversation. The person presses Start once. The Coach says a short hello, asks question 1, listens, asks question 2 if there is one, says goodbye, and the answers are sent. No more taps.
+- **Speaking stays as it is:** mp3s from `voice.speak`. New `GET /api/me/intro/audio` and `GET /api/me/outro/audio` speak fixed sentences with the person's name (no AI call), served like the question audio.
+- **Listening is live:** the browser streams the microphone straight to OpenAI's Realtime API in transcription-only mode. OpenAI's own silence detection decides when the person has finished, so the transcript is ready the moment they stop.
+- **The key stays on the server:** new `POST /api/voice/session` needs the cookie and returns a short-lived token from `client.realtime.client_secrets.create(...)`. The installed `openai` 3.66.0 has that call and the live transcript events. The exact session settings (model, silence detection, audio format) are **not verified**: read the current docs before writing code.
+- **Frontend loop** in `static/app.js`: hello → for each question: play it, show the live transcript until silence → goodbye → `POST /api/me/answers`. Fetch the next audio while the current one plays, so there are no gaps.
+- **Fallback stays:** if the live connection fails (venue wifi), the screen goes back to today's hold-to-answer and "Type instead", which use `POST /api/voice/transcribe`.
+
+**Open points to settle before building** (suggestions from the build session, not from the user):
+- A loud room may never count as silence. Suggested: a "Done" button that ends the answer by hand, plus a time limit per answer.
+- Today the person can correct the transcript before it is sent. Hands-free skips that. Suggested: keep "Type instead" as the way to correct.
+
+**Acceptance criteria:**
+- [ ] One press of Start runs hello, every question and goodbye, then sends the answers; the person reaches the Profile tab without another tap
+- [ ] `POST /api/voice/session` returns 401 without the cookie, and its response never contains `OPENAI_API_KEY` (OpenAI client faked in tests)
+- [ ] When the live connection fails, the hold-to-answer screen appears and the flow still finishes
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_voice.py -q`
+- [ ] Manual check: the full conversation on `http://localhost:8000` from a laptop, then on the deployed HTTPS URL from a phone (phones give the microphone only to HTTPS pages)
+
+**Dependencies:** Task 8 and the frontend in `static/`; the phone check needs Task 18
+
+**Files likely touched:**
+- `app/voice.py`, `tests/test_voice.py`
+- `static/app.js`, `static/app.css`
+
+**Estimated scope:** Medium
 
 ## Task 18: Deploy setup and rehearsal checklist
 

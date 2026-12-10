@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f4f4">
+<title>LinkedIn Coach</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500&family=Sora:wght@400&display=swap">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="rules" aria-hidden="true"></div>
+
+<header class="top">
+  <a class="mark" href="/">LinkedIn Coach</a>
+  <nav class="tabs" id="nav" aria-label="Main" hidden>
+    <a href="#profile">Profile</a><span aria-hidden="true">·</span><a href="#people">People<sup id="count"></sup></a>
+  </nav>
+</header>
+
+<main id="app"></main>
+
+<dialog class="card" id="card" aria-label="Person card"></dialog>
+<p class="toast" id="toast" role="status" hidden></p>
+
+<!-- One icon per Intent, so colour is never the only signal. -->
+<svg hidden>
+  <symbol id="i-recruiter" viewBox="0 0 16 16"><rect x="2" y="5" width="12" height="8.5" rx="1"/><path d="M6 5V3h4v2M2 9h12"/></symbol>
+  <symbol id="i-job_seeker" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="M10 10l4 4"/></symbol>
+  <symbol id="i-partner_seeker" viewBox="0 0 16 16"><circle cx="6" cy="8" r="3.5"/><circle cx="10" cy="8" r="3.5"/></symbol>
+  <symbol id="i-networker" viewBox="0 0 16 16"><path d="M2.5 3h11v7.5h-6l-3 2.5v-2.5h-2z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 16 16"><rect x="6" y="1.5" width="4" height="8" rx="2"/><path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5v2"/></symbol>
+</svg>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>

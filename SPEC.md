@@ -33,12 +33,12 @@ The browser remembers the person for that Event (a cookie), so closing the tab d
 
 ## 3. Profile part
 
-- The Coach gives **Suggestions**: concrete changes to the person's LinkedIn profile (headline, About, skills, …). Each one has **Accept** / **Ignore** and a **Copy** button for pasting into LinkedIn.
+- The Coach gives **Suggestions**: concrete changes to the person's LinkedIn profile (headline, About, skills, …). Every Suggestion is **accepted automatically**. Each one has a **Deny** button to take it back, and a **Copy** button for pasting into LinkedIn. A denied Suggestion can't be accepted again.
 - Suggestions are tailored to the person's Background and Intent (see section 6, "Tailoring").
-- An accepted Suggestion becomes part of the person's **Summary** right away, so others see it on their Person card.
+- An accepted Suggestion is part of the person's **Summary**, so others see it on their Person card. Denying one takes it out again.
 - **Only Job seekers get a Profile score**, one per job ad at the Event:
   - The Coach gives a "before" score per job ad, and each Suggestion carries points per job ad (for example "New headline: +12 for Bike mechanic at BikeCo").
-  - "After" = before + the points of the accepted Suggestions, capped at 100. Accepting adds points instantly: there's no second AI call, and the score never goes down.
+  - "After" = before + the points of the accepted Suggestions, capped at 100. The Profile tab shows the score climbing from before to after when it first opens. Denying a Suggestion takes its points away instantly: there's no second AI call.
   - "After" means "what your profile will score once you paste the changes into LinkedIn."
   - No job ads at the Event yet → Suggestions only, plus "No job ads at this event yet."
 - Recruiters, Partner seekers and Networkers get Suggestions without a score.
@@ -138,7 +138,7 @@ Keys go in environment variables: `OPENAI_API_KEY` (for both the Coach and the v
 |---|---|
 | `event` | name, city, start, end |
 | `person` | event, name, Background, Intent, job ad, LinkedIn link, scraped LinkedIn profile, answers, Summary, is_sample, browser token |
-| `suggestion` | person, text, which profile field, points per job ad, accepted |
+| `suggestion` | person, text, which profile field, points per job ad, accepted or denied |
 | `match` | person, matched person, rank 1–3, reason, Icebreaker |
 | `note` | event, from, to, text, sent at, read |
 
@@ -172,7 +172,7 @@ Each step ends in something you can see working:
 
 1. Hans scans the QR code and fills in the Join form: name, "I'm looking for a job", LinkedIn link, consent.
 2. Apify reads his LinkedIn, which takes about 15 seconds; use it to say one line about what the Coach is reading. Then the Coach asks up to 2 questions aloud, and Hans answers by voice.
-3. **Profile:** his score for BikeCo's job ad. He accepts Suggestions, and the score climbs, for example 48 → 81.
+3. **Profile:** his score for BikeCo's job ad. His Suggestions are accepted for him, and the score climbs, for example 48 → 81.
 4. **People map:** Hans appears. His 3 Matches are closest, with Anna first.
 5. Hans opens Anna's card, reads the Icebreaker and sends the Note.
 6. Anna's phone shows "New note from Hans."

@@ -32,6 +32,12 @@ def stored_person(person_id):
         return dict(db.person(data, person_id))
 
 
+def test_event_info_needs_no_cookie(client):
+    make_event()
+    assert client.get("/api/events/1").json() == {"id": 1, "name": "Demo", "city": "Munich", "ended": False}
+    assert client.get("/api/events/9").status_code == 404
+
+
 def test_join_sets_cookie_and_reaches_asking(client):
     make_event()
     r = client.post("/api/events/1/join", json=HANS)

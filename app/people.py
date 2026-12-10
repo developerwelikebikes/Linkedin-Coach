@@ -54,6 +54,7 @@ def person_card(person_id: int, me: dict = Depends(db.current_person)):
                 "job_ad": other["job_ad"] if other["intent"] == "recruiter" else None,
                 "is_sample": other["is_sample"],
             },
+            "reason": match["reason"] if match else None,  # why the Coach picked them, on my Matches only
             "icebreaker": match["icebreaker"] if match else None,
             "notes": [n for n in data["notes"] if {n["from_id"], n["to_id"]} == between],  # appended, so oldest first
         })

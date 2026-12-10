@@ -11,7 +11,7 @@ def make_event_with_two_people(data):
     data["events"].append({"id": 1, "name": "Demo", "city": "Munich", "starts_at": "", "ends_at": ""})
     a = db.add_person(data, event_id=1, name="Hans", intent="job_seeker")
     b = db.add_person(data, event_id=1, name="Anna", intent="recruiter", job_ad="Bike mechanic")
-    data["suggestions"].append({"id": 1, "person_id": a["id"], "field": "headline", "text": "", "points": [], "state": "open"})
+    data["suggestions"].append({"id": 1, "person_id": a["id"], "field": "headline", "text": "", "points": [], "state": "accepted"})
     data["matches"] += [
         {"person_id": a["id"], "other_id": b["id"], "rank": 1, "reason": "", "icebreaker": {}},
         {"person_id": b["id"], "other_id": a["id"], "rank": 1, "reason": "", "icebreaker": {}},

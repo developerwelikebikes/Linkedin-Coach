@@ -38,7 +38,8 @@ def test_answering_ends_ready_with_summary_and_suggestions(client, intent, with_
     assert person["status"] == "ready"
     assert person["answers"] == ["A bike mechanic job"]
     assert person["summary"]["looking_for"] == "A bike mechanic job"
-    assert person["summary"]["headline"] == "Mechanic"
+    assert person["summary_before"]["headline"] == "Mechanic"  # as the Coach wrote it
+    assert person["summary"]["headline"] == "Hans | sharper headline"  # with every Suggestion accepted
     assert person["scores"] == scores
     points = [{"job_ad_id": 1, "points": 15}] if with_recruiter else []
     assert suggestions_of(me)[0] == {
@@ -47,7 +48,7 @@ def test_answering_ends_ready_with_summary_and_suggestions(client, intent, with_
         "field": "headline",
         "text": "Hans | sharper headline",
         "points": points,
-        "state": "open",
+        "state": "accepted",
     }
     assert [s["id"] for s in suggestions_of(me)] == [1, 2]
 
