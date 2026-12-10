@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 load_dotenv()
 
-from app import cleanup, db, join, notes, people, profile, voice  # noqa: E402  (after load_dotenv)
+from app import cleanup, db, events, join, notes, people, profile, voice  # noqa: E402  (after load_dotenv)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -25,7 +25,7 @@ app = FastAPI(title="LinkedIn Coach", lifespan=lifespan)
 
 # Every feature module owns one router. They are all included here once,
 # so feature work never has to touch this file.
-for module in (join, people, profile, notes, voice, cleanup):
+for module in (join, events, people, profile, notes, voice, cleanup):
     app.include_router(module.router)
 
 

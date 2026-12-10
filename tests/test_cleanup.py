@@ -90,3 +90,14 @@ def test_loop_survives_a_failing_run(monkeypatch, caplog):
     asyncio.run(asyncio.wait_for(run(), timeout=5))
     assert len(calls) >= 3
     assert "boom" in caplog.text
+
+
+def test_a_profile_without_an_event_is_deleted_24h_after_joining(db_path):
+    now = datetime.now(timezone.utc)
+    with db.transaction() as data:
+        old = db.add_person(data, name="Old", intent="networker")
+        old["created_at"] = (now - timedelta(hours=25)).isoformat()
+        db.add_person(data, name="New", intent="networker")
+    assert cleanup.purge_expired(now) == 0  # no events
+    with db.read() as data:
+        assert [p["name"] for p in data["people"]] == ["New"]

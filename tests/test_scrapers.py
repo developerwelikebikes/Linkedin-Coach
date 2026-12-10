@@ -201,3 +201,40 @@ def test_non_linkedin_url_never_calls_apify(monkeypatch):
     calls = fake_apify(monkeypatch, apify())
     assert scrape("https://example.com/in/hans") is None
     assert calls == []
+
+
+# ---------- Luma (faked, no network) ----------
+
+
+def luma_item(slug, start, **kw):
+    return {"url": f"https://lu.ma/{slug}", "name": slug.title(), "startAt": start, "city": "München", **kw}
+
+
+def test_fetch_events_reads_both_feeds_merges_and_sorts(monkeypatch):
+    general = [luma_item("run", "2030-01-02T18:00:00Z"), luma_item("ai-night", "2030-01-01T18:00:00Z")]
+    topical = [luma_item("ai-night", "2030-01-01T18:00:00Z", categories=["AI"]), {"name": "no link"}]
+
+    def handler(request):
+        if request.method == "POST":
+            feed = "topical" if "categories" in json.loads(request.content) else "general"
+            return httpx.Response(201, json={"data": {"status": "SUCCEEDED", "defaultDatasetId": feed}})
+        if request.method == "GET":
+            return httpx.Response(200, json=topical if "topical" in request.url.path else general)
+        return httpx.Response(204)
+
+    calls = fake_apify(monkeypatch, handler)
+    events = asyncio.run(scrapers.fetch_events("Munich"))
+    assert [(e.id, e.city, e.categories) for e in events] == [("ai-night", "Munich", ["AI"]), ("run", "Munich", [])]
+    runs = [json.loads(c.content) for c in calls if c.method == "POST"]
+    assert sorted("categories" in r for r in runs) == [False, True] and all(r["cities"] == ["Munich"] for r in runs)
+    assert {c.url.params["maxTotalChargeUsd"] for c in calls if c.method == "POST"} == {"0.05"}
+    assert sorted(c.url.path for c in calls if c.method == "DELETE") == ["/v2/datasets/general", "/v2/datasets/topical"]
+
+
+def test_fetch_luma_event_asks_for_one_event_by_its_link(monkeypatch):
+    calls = fake_apify(monkeypatch, apify(items=[luma_item("claude-yioz", "2026-12-10T08:00:00Z", venue={"name": "KI-Campus"})]))
+    event = asyncio.run(scrapers.fetch_luma_event("lu.ma/Claude-YIOZ?tk=1"))
+    assert (event.id, event.url, event.venue) == ("claude-yioz", "https://luma.com/claude-yioz", "KI-Campus")
+    assert json.loads(calls[0].content)["startUrls"] == ["https://luma.com/claude-yioz"]
+    assert asyncio.run(scrapers.fetch_luma_event("https://example.com/x")) is None  # never calls Apify
+    assert len(calls) == 3

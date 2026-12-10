@@ -1,4 +1,4 @@
-"""The Coach: one LangChain + OpenAI call per step. Task 19 (pick_events) is still a stub.
+"""The Coach: one LangChain + OpenAI call per step.
 
 Other modules must call these as `coach.ask_questions(...)`, never
 `from app.coach import ask_questions`, so the test fakes in conftest.py apply.
@@ -10,10 +10,8 @@ from app.models import (
     Background,
     EventItem,
     EventPick,
+    EventPicks,
     Intent,
-    JobAd,
-    JobAdPoints,
-    JobAdScore,
     JoinForm,
     LinkedInProfile,
     Matches,
@@ -62,8 +60,8 @@ This person is hiring. When you advise them:
 - Advise on their LinkedIn profile only, not on the job ad.""",
     "job_seeker": """## Job seeker
 This person is looking for a job. When you advise them:
-- Fit their profile to the job ads at this event: use the words and skills the ads ask for, where true.
-- Close skill gaps on the profile: if they have a skill an ad asks for but the profile doesn't show it, add it.
+- Fit their profile to the jobs they want: use the words and skills those jobs ask for, where true.
+- Close skill gaps on the profile: if they have a skill those jobs ask for but the profile doesn't show it, add it.
 - Never invent skills or experience they don't have.""",
     "partner_seeker": """## Partner seeker
 This person is looking for a business partner: a co-founder or another business to work with. When you advise them:
@@ -76,10 +74,8 @@ This person is here to meet people, not to hire or find a job. When you advise t
 }
 
 MATCH_PRIORITIES: dict[str, str] = {
-    "job_seeker": "Recruiters whose job ad fits me, ranked by my Profile score for their job ad "
-    "(in my scores, job_ad_id is the Recruiter's id).",
-    "recruiter": "Job seekers who fit my job ad, best fit first "
-    "(their scores with job_ad_id equal to my id show how well they fit it).",
+    "job_seeker": "Recruiters whose job ad fits me, best fit first.",
+    "recruiter": "Job seekers who fit my job ad, best fit first.",
     "partner_seeker": "Other Partner seekers, and small businesses (B2B or B2C) whose offer fits mine.",
     "networker": "People with shared interests, and people whose Background is useful to me "
     "(for example, a B2B person gets people from companies that could become clients).",
@@ -115,62 +111,20 @@ def _clamp(n: int) -> int:
     return max(0, min(100, n))
 
 
-def clean_profile(result: ProfileResult, job_ad_ids: list[int], intent: Intent) -> ProfileResult:
-    """Make the AI's Profile scores safe to show.
-
-    Job seekers only: before-scores clamped to 0-100, points kept only for known job ads that
-    have a before-score, and scaled down so before + all points stays <= 100. Everyone else
-    gets no scores and no points. At most 5 Suggestions.
-    """
-    before: dict[int, int] = {}
-    if intent == "job_seeker":
-        for s in result.scores:
-            if s.job_ad_id in job_ad_ids:
-                before.setdefault(s.job_ad_id, _clamp(s.before))
-    suggestions = [
-        SuggestionOut(
-            field=s.field,
-            text=s.text,
-            points=[JobAdPoints(job_ad_id=p.job_ad_id, points=_clamp(p.points)) for p in s.points if p.job_ad_id in before],
-        )
-        for s in result.suggestions[:5]
-    ]
-    for ad_id, b in before.items():
-        ad_points = [p for s in suggestions for p in s.points if p.job_ad_id == ad_id]
-        total = sum(p.points for p in ad_points)
-        if b + total > 100:
-            for p in ad_points:
-                p.points = p.points * (100 - b) // total  # floors, so the sum never passes 100 - b
-    return ProfileResult(
-        summary=result.summary,
-        suggestions=suggestions,
-        scores=[JobAdScore(job_ad_id=i, before=b) for i, b in before.items()],
-    )
+def clean_profile(result: ProfileResult) -> ProfileResult:
+    """Make the AI's Profile score safe to show: the score and every Suggestion's points clamped
+    to 0-100, points scaled down so score + all points stays <= 100. At most 5 Suggestions."""
+    score = _clamp(result.score)
+    suggestions = [SuggestionOut(field=s.field, text=s.text, points=_clamp(s.points)) for s in result.suggestions[:5]]
+    total = sum(s.points for s in suggestions)
+    if score + total > 100:
+        for s in suggestions:
+            s.points = s.points * (100 - score) // total  # floors, so the sum never passes 100 - score
+    return ProfileResult(summary=result.summary, suggestions=suggestions, score=score)
 
 
-async def build_profile(
-    form: JoinForm, profile: LinkedInProfile | None, answers: list[str], job_ads: list[JobAd]
-) -> ProfileResult:
-    """Summary, Suggestions and, for Job seekers, before-scores per job ad. Task 7."""
-    ads = job_ads if form.intent == "job_seeker" else []
-    if form.intent != "job_seeker":
-        scoring = "This person is not a Job seeker: leave scores empty and every Suggestion's points empty."
-    elif not ads:
-        scoring = "There are no job ads at this event yet: leave scores empty and every Suggestion's points empty."
-    else:
-        scoring = """This person is a Job seeker, so they get a Profile score per job ad:
-- scores: for each job ad below, a "before" score from 0 to 100 for how well their LinkedIn profile, \
-as it is written now, would convince that Recruiter. Score only what a Recruiter can read on the profile \
-(headline, about, the skills and experience listed), not what you learned from their answers. \
-A Recruiter decides from the headline and About in a few seconds, so they weigh most: \
-if those don't name the job ad's role and key skills, score below 50, even when the experience and skills \
-further down fit well.
-- points: for each Suggestion, per job ad, how much that score goes up once they paste the change into LinkedIn \
-(0 if it doesn't help that ad). Taking every Suggestion should close most of the gap that the wording caused: \
-a weak profile of a well-fitting person should end around 80.
-- For each job ad, before + the points of all Suggestions must stay at or under 100.
-- Use only the job ad ids listed below."""
-
+async def build_profile(form: JoinForm, profile: LinkedInProfile | None, answers: list[str]) -> ProfileResult:
+    """Summary, Suggestions and the Profile score. Task 7."""
     system = f"""You are the Coach at a networking event. Write this person's Summary and up to 5 Suggestions \
 for their LinkedIn profile, from their join form, LinkedIn profile and spoken answers.
 
@@ -181,7 +135,17 @@ Suggestions: concrete changes to their LinkedIn profile. Each one names the fiel
 (headline, about, skills or experience) and gives the exact new text to paste into LinkedIn. \
 Best Suggestion first. Never invent facts they didn't give.
 
-{scoring}
+Profile score:
+- score: from 0 to 100, how well their LinkedIn profile, as it is written now, shows what they want \
+(their Intent and their answers) to the people they want to reach: Recruiters for a Job seeker, candidates \
+for a Recruiter, partners for a Partner seeker, people with shared interests for a Networker. \
+Score only what a reader can see on the profile (headline, about, the skills and experience listed), \
+not what you learned from their answers. A reader decides from the headline and About in a few seconds, \
+so they weigh most: if those don't say what the person does and wants, score below 50, even when the \
+experience and skills further down are strong. No LinkedIn profile: score from the join form alone, low.
+- points: for each Suggestion, how much the score goes up once they paste the change into LinkedIn. \
+Taking every Suggestion should close most of the gap that the wording caused: a weak profile of a strong \
+person should end around 80. The score + the points of all Suggestions must stay at or under 100.
 
 Language: if their answers are in German, write the Summary and Suggestions in German; otherwise in English.
 
@@ -195,10 +159,8 @@ LinkedIn profile:
 
 Answers to the Coach's questions:
 {answer_lines}"""
-    if ads:
-        data += "\n\nJob ads at this event:\n" + "\n\n".join(f"[job ad id {j.id}]\n{j.text}" for j in ads)
     result = await _llm("medium").with_structured_output(ProfileResult).ainvoke([("system", system), ("human", data)])
-    return clean_profile(result, [j.id for j in ads], form.intent)
+    return clean_profile(result)
 
 
 def clean_matches(matches: list[MatchOut], allowed_ids: set[int], me_id: int) -> list[MatchOut]:
@@ -236,6 +198,33 @@ Write in the language of my Summary."""
     return clean_matches(result.matches, {o.id for o in others}, me.id)
 
 
+def clean_picks(picks: list[EventPick], allowed_ids: set[str]) -> list[EventPick]:
+    """Drop unknown ids and duplicates; keep at most 5, in order."""
+    seen: set[str] = set()
+    out = []
+    for p in picks:
+        if p.event_id in allowed_ids and p.event_id not in seen:
+            seen.add(p.event_id)
+            out.append(p)
+    return out[:5]
+
+
 async def pick_events(me: PersonBrief, events: list[EventItem]) -> list[EventPick]:
-    """Up to 5 Event picks from the given list. Task 19."""
-    raise NotImplementedError
+    """Up to 5 Event picks from the given list, best first, each with a reason. Task 19."""
+    if not events:
+        return []
+    system = """You are the Coach. Rank the events below for me (the person described under "Me") and give me \
+the best 5, best first (all of them if there are fewer). Think of my Intent: a Job seeker wants to meet employers \
+and learn the skills they ask for, a Recruiter wants candidates, a Partner seeker wants founders and \
+businesses, a Networker wants people who share their interests.
+For each pick give event_id (only ids from the list) and reason: one short line, to me, on why this event fits me. \
+If none fits well, still pick the closest ones and say honestly what I could get out of them.
+Write the reasons in the language of my Summary: English, unless my Summary is in German. \
+The event titles may be in any language; that doesn't change yours."""
+    lines = [
+        f"[{e.id}] {e.title} | {e.starts_at[:10]} | {', '.join(e.categories)} | {e.about[:300]}".replace("\n", " ")
+        for e in events
+    ]
+    data = f"Me:\n{me.model_dump_json()}\n\nEvents:\n" + "\n".join(lines)
+    result = await _llm("low").with_structured_output(EventPicks).ainvoke([("system", system), ("human", data)])
+    return clean_picks(result.picks, {e.id for e in events})

@@ -528,32 +528,36 @@ Run `seed.py` on the server. Write a short `README.md`: how to run locally, how 
 
 ---
 
-## Phase 4: Later feature, mocked events
+## Phase 4: Event picker
 
-## Task 19: Event picks from mocked events
+## Task 19: Profile first, then pick an event from Luma (built 2026-12-10)
 
-**Description:**
-- **The mock:** `mocks/events.json` holds about 15 Munich events with an `in_days` offset (0–40) and categories. `scrapers.fetch_events(city, days=30)` turns the offsets into dates counted from today, so the file never goes stale, and returns only events in that city within the window. Mark it `# MOCK: replace with the daily Apify scrape; keep this signature`.
-- **The Coach:** `coach.pick_events` picks up to 5 events with a reason each, and drops ids that weren't in the list.
-- **The endpoint:** `GET /api/me/event-picks` works only when I'm `ready`, and uses my event's city.
+**Description:** The flow is now Join form (no event) → Coach → Suggestions → event picker → People map for that event.
+- **One Profile score for everyone**, not one per job ad: how well the profile shows what they want. It comes before the event, so it no longer reads the event's job ads.
+- **Luma scraper** ported from Hans's PR #5 (`data_daemon~luma-events-scraper`): `scrapers.fetch_events(city)` (two runs: the city's general feed and its AI / tech / climate feeds, up to 30 events each, $0.10 cap a city, cached 6 h per city in memory) and `scrapers.fetch_luma_event(url)` for a pasted link. Without `APIFY_TOKEN`: five example events.
+- **The Coach** picks up to 5 events with a reason each (`coach.pick_events`), kept per person per city.
+- **The picker** (`app/events.py`): events with people here first, then the picks, then by date; search, or paste a Luma link. The first pick of a Luma event opens it in the app; Matches are computed after the pick.
+- **Seed:** Claude Impact Lab, tied to luma.com/claude-yioz.
+- A profile that never picks an event is deleted 24 hours after joining.
 
 **Acceptance criteria:**
-- [ ] `fetch_events` returns only Munich events in the next 30 days (test with a fixed "today")
-- [ ] Picks contain only ids from the fetched list, at most 5, each with a reason
-- [ ] Not `ready` yet → 409
+- [x] Picks contain only ids from the fetched list, at most 5, each with a reason
+- [x] Not `ready` yet → 409; unknown city → 422; one event per profile
+- [x] People without an event can't see each other's cards or send Notes
+- [x] A live Luma scrape of Munich maps every field (venue, end, cover) as expected (33 events; München → Munich)
 
 **Verification:**
-- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_event_picks.py -q`
-- [ ] Manual check: the smoke script prints Hans's Event picks
+- [x] Tests pass: `.venv\Scripts\python -m pytest -q` (145)
+- [x] Manual check: the smoke script prints Hans's Event picks (real model: 3 picks with reasons; score 48 → 82)
 
 **Dependencies:** Tasks 7, 13
 
-**Files likely touched:**
-- `mocks/events.json`, `app/scrapers.py`, `app/coach.py`, `app/profile.py`
-- `tests/test_event_picks.py`
+**Files touched:**
+- `app/events.py`, `app/scrapers.py`, `app/coach.py`, `app/models.py`, `app/join.py`, `app/profile.py`, `app/db.py`, `static/*`
+- `tests/test_events.py` and the tests of the changed modules
 
 **Estimated scope:** Medium
 
 ## Checkpoint 4: complete
-- [ ] `.venv\Scripts\python -m pytest -q` passes
-- [ ] Hans sees Event picks; the demo still works unchanged
+- [x] `.venv\Scripts\python -m pytest -q` passes
+- [x] A test person sees Event picks with reasons, picks Claude Impact Lab, and gets Anna as #1 Match (real AI, live Luma, browser, 2026-12-10)

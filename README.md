@@ -25,7 +25,7 @@ Then seed the demo event and start the server:
 .venv\Scripts\uvicorn app.main:app --reload
 ```
 
-`seed.py` prints the join link (the QR code points to it), and a dev-login link for each teammate and Anna. Open the join link in a browser to use the app. Check it runs: `Invoke-RestMethod http://127.0.0.1:8000/api/health`.
+`seed.py` prints the app link (the QR code points to it), and a dev-login link for each teammate and Anna. Open the app link in a browser to use the app. Check it runs: `Invoke-RestMethod http://127.0.0.1:8000/api/health`.
 
 **Stop the server before `seed.py` or `reset.py`, then start it again.** The server keeps the data in memory, so its next write would put the old data back.
 
@@ -33,7 +33,8 @@ Then seed the demo event and start the server:
 
 Three files in `static/`, served by the same server at `/`: `index.html`, `app.css`, `app.js`. No framework and no build step; edit a file and reload.
 
-- `GET /api/me` decides the screen: Join form, "Reading your LinkedIn", the Coach's questions, then Home with the Profile and People tabs.
+- `GET /api/me` decides the screen: Join form, "Reading your LinkedIn", the Coach's questions, then Home: the Profile tab (Suggestions and score), the Events tab to pick an event, and after the pick the People tab for that event.
+- The event picker lists public Luma events in a city (Apify with `APIFY_TOKEN`, about $0.08 per city per 6 hours; five example events without it). The seeded Claude Impact Lab is on top with its people.
 - Phone and laptop share the code. Under 900 px wide the Person card slides up from the bottom; above it, it slides in from the right.
 - The Coach's questions are one spoken conversation: one tap on Start, then hello, two questions with the words appearing live, goodbye. An answer ends when no new words come for 2 seconds, or on **Done**. If the live connection fails, each question falls back to tap-to-talk (the record deck) or typing.
 - To act as a seeded person, open their dev-login link, then open `/`.
@@ -55,7 +56,7 @@ Tests never call OpenAI or Apify. The real calls are checked by hand:
 
 1. Stop the server, run `seed.py`, start the server.
 2. Open Anna's dev-login link (from `seed.py`) on Anna's phone, then the People map.
-3. Hans joins with his LinkedIn link, answers the Coach, watches his score climb on the Profile tab, opens Anna's card and sends the Note.
+3. Hans joins with his LinkedIn link, answers the Coach, watches his score climb on the Profile tab, picks Claude Impact Lab, opens Anna's card and sends the Note.
 4. Anna's phone shows "New note from Hans."
 5. Stop the server, run `.venv\Scripts\python scripts\reset.py` (removes everyone who joined live), start the server.
 

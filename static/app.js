@@ -139,28 +139,18 @@ async function boot() {
     state.me = null;
     return e.status === 401 ? showJoin() : showMessage('Cannot reach the server', 'Try again', boot);
   }
-  localStorage.setItem('event', state.me.event_id);
   go();
 }
 const go = () => ({ scraping: showWait, thinking: showWait, asking: showCoach }[state.me.status] || showHome)();
 
 // ---------- 1. Join form ----------
 
-async function showJoin(notice = '') {
-  const id = new URLSearchParams(location.search).get('event') || localStorage.getItem('event');
-  if (!id) return showMessage("Scan the event's QR code to join");
-  let ev;
-  try {
-    ev = state.event = await api(`/api/events/${encodeURIComponent(id)}`);
-  } catch (e) {
-    return e.status === 404 ? showMessage('This event does not exist') : showMessage('Cannot reach the server', 'Try again', () => showJoin());
-  }
-  if (ev.ended) return showMessage('This event has ended');
-
+function showJoin(notice = '') {
+  const title = 'Your LinkedIn Coach';
   screen('join', html`<section class="join">
     <div class="join-head">
-      <p class="label sq">${ev.city}</p>
-      <h1 class="display" style="--chars:${chars(ev.name)}">${ev.name}</h1>
+      <p class="label sq">Before the event</p>
+      <h1 class="display" style="--chars:${chars(title)}">${title}</h1>
       ${notice && html`<p class="label sq" role="status">${notice}</p>`}
     </div>
     <form class="form">
@@ -180,8 +170,8 @@ async function showJoin(notice = '') {
           maxlength="290" placeholder="linkedin.com/in/your-name"></label>
       <div class="field">
         <label class="check"><input type="checkbox" name="consent" required>
-          <span>Share my card with people at this event, and read my LinkedIn profile.</span></label>
-        <p class="label">Everything is deleted 24 hours after the event ends. You can leave at any time.</p>
+          <span>Read my LinkedIn profile, and share my card with people at the event I pick.</span></label>
+        <p class="label">Everything is deleted 24 hours after your event ends. You can leave at any time.</p>
       </div>
       <p class="label sq error" role="alert" hidden></p>
       <button class="btn primary"><span>Join</span></button>
@@ -208,9 +198,8 @@ async function showJoin(notice = '') {
     };
     submit.disabled = true;
     try {
-      await api(`/api/events/${ev.id}/join`, { json: body });
+      await api('/api/join', { json: body });
       sessionStorage.setItem('link', link ? '1' : '');
-      history.replaceState(null, '', location.pathname); // a later reload must not re-read ?event=
       boot();
     } catch (err) {
       submit.disabled = false;
@@ -225,7 +214,7 @@ async function showJoin(notice = '') {
 function showWait() {
   const from = state.me.status, link = sessionStorage.getItem('link');
   const [text, about, ghosts] = from === 'thinking'
-    ? ['The Coach is writing your profile', 20, ['Summary', 'Suggestions', 'Matches']]
+    ? ['The Coach is writing your profile', 20, ['Summary', 'Suggestions', 'Score']]
     : link ? ['Reading your LinkedIn', 18, ['Headline', 'Experience', 'Skills']]
     : ['Preparing your questions', 5, []];
   screen('wait', html`<section class="wait">
@@ -549,18 +538,26 @@ function spinDown(el) {
   })(t0);
 }
 
-// ---------- 4. Home: Profile and People map ----------
+// ---------- 4. Home: Profile, Events, then the People map of the picked event ----------
 
-async function showHome() {
-  if (!state.event) state.event = await api(`/api/events/${state.me.event_id}`).catch(() => null);
+function showHome() {
+  state.event = state.me.event;
   showTab();
 }
 
 function showTab() {
-  const tab = location.hash === '#people' ? 'people' : 'profile';
+  const picked = !!state.me.event_id;
+  let tab = location.hash.slice(1);
+  if (tab === 'people' && !picked) tab = 'events';
+  else if (tab === 'events' && picked) tab = 'people';
+  else if (tab !== 'people' && tab !== 'events') tab = 'profile';
+  if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab); // so the next hash change always fires
+  $('a[href="#events"]', nav).hidden = picked;
+  $('a[href="#people"]', nav).hidden = !picked;
   $$('a', nav).forEach(a => a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (card.open) card.close();
-  (tab === 'people' ? showPeople : showProfile)();
+  ({ profile: showProfile, events: showEvents, people: showPeople })[tab]();
+  if (!picked) return; // no map before there is an event
   every(3000, tick); // SPEC: ask the server for changes every 3 seconds
   tick();
 }
@@ -588,7 +585,7 @@ async function showProfile() {
   try { p = await api('/api/me/profile'); } catch (e) { return toast(e.message); }
   const root = $('#profile');
   if (!root) return; // they switched tab meanwhile
-  const titles = Object.fromEntries(p.scores.map(s => [s.job_ad_id, s.title || 'this job ad']));
+  const sc = p.score;
 
   root.innerHTML = html`
     <div class="side">
@@ -597,12 +594,10 @@ async function showProfile() {
         <p class="label sq">${[INTENTS[me.intent].label, ...me.background.map(b => BACKGROUNDS[b])].join(' · ')}</p>
         <p class="headline" id="headline">${p.summary?.headline}</p>
       </header>
-      ${p.scores.length ? html`<ul class="fit">${p.scores.map(s => html`
-        <li data-ad="${s.job_ad_id}" ${s.after === s.before ? 'data-same' : ''}>
-          <span class="label">Your fit for <b>${titles[s.job_ad_id]}</b></span>
-          <span class="score display"><span class="before">${s.before}</span><span class="arrow" aria-hidden="true">→</span><span class="after">${s.after}</span></span>
-        </li>`)}</ul>` : ''}
-      ${p.no_job_ads ? html`<p class="label sq">No job ads at this event yet</p>` : ''}
+      ${sc ? html`<ul class="fit"><li ${sc.after === sc.before ? 'data-same' : ''}>
+          <span class="label">Your <b>LinkedIn score</b></span>
+          <span class="score display"><span class="before">${sc.before}</span><span class="arrow" aria-hidden="true">→</span><span class="after">${sc.after}</span></span>
+        </li></ul>` : ''}
       ${exitLinks()}
     </div>
     <div class="main">
@@ -610,22 +605,22 @@ async function showProfile() {
       ${p.suggestions.length ? html`<ul class="sugs">${p.suggestions.map(s => html`
         <li class="sug" data-id="${s.id}" data-state="${s.state}">
           <p class="sug-head"><span class="tabel">${s.field}</span>
-            ${s.points.filter(x => x.points > 0 && titles[x.job_ad_id]).map(x => html`<span class="label"><b>+${x.points}</b> for ${titles[x.job_ad_id]}</span>`)}</p>
+            ${s.points > 0 && html`<span class="label"><b>+${s.points}</b></span>`}</p>
           <p class="sug-text">${s.text}</p>
           <p class="row"><button class="btn" data-do="deny"><span>Deny</span></button>
             <span class="label sq state">Denied</span>
             <button class="link" data-do="copy">Copy</button></p>
         </li>`)}</ul>` : html`<p class="empty">The Coach has no Suggestions for you.</p>`}
+      ${!me.event_id && html`<p class="next"><button class="btn primary" id="next"><span>Next: pick your event</span></button></p>`}
     </div>`;
 
-  if (!state.climbed) {
+  if (sc && !state.climbed) {
     state.climbed = true;
-    for (const s of p.scores) {
-      const el = $(`.fit [data-ad="${s.job_ad_id}"] .after`);
-      el.textContent = s.before;
-      count(el, s.after);
-    }
+    const el = $('.fit .after');
+    el.textContent = sc.before;
+    count(el, sc.after);
   }
+  if ($('#next')) $('#next').onclick = () => location.hash = '#events';
 
   root.onclick = async e => {
     const btn = e.target.closest('[data-do]');
@@ -634,14 +629,13 @@ async function showProfile() {
     if (btn.dataset.do === 'copy') return copy(s.text, btn);
     btn.disabled = true;
     try {
-      const { scores, summary } = await api(`/api/me/suggestions/${s.id}/deny`, { method: 'POST' });
+      const { score, summary } = await api(`/api/me/suggestions/${s.id}/deny`, { method: 'POST' });
       row.dataset.state = s.state = 'denied';
       $('#headline').textContent = summary?.headline ?? ''; // what others see again
-      for (const sc of scores) { // the points go at once, no second AI call
-        const li = $(`.fit [data-ad="${sc.job_ad_id}"]`);
-        if (!li) continue;
-        li.toggleAttribute('data-same', sc.after === sc.before);
-        count($('.after', li), sc.after);
+      const li = $('.fit li');
+      if (score && li) { // the points go at once, no second AI call
+        li.toggleAttribute('data-same', score.after === score.before);
+        count($('.after', li), score.after);
       }
     } catch (err) {
       if (err.status === 409) return showProfile(); // denied in another tab
@@ -649,6 +643,97 @@ async function showProfile() {
       toast(err.message);
     }
   };
+}
+
+// ---------- Events: Luma events in a city, the Coach's picks first; or paste a Luma link ----------
+
+const CITIES = ['Munich', 'Berlin', 'Hamburg', 'Cologne', 'Frankfurt', 'Vienna', 'Zurich', 'London'];
+const LUMA = /^(https?:\/\/)?(www\.)?(lu\.ma|luma\.com)\/[\w-]+/i;
+// "Now" while it runs (Luma leaves out some ends: count those as 4 hours), else "Thu 10 Dec · 18:00".
+const when = e => {
+  const start = Date.parse(e.starts_at), end = e.ends_at ? Date.parse(e.ends_at) : start + 4 * 3600e3;
+  if (start <= Date.now() && Date.now() < end) return 'Now';
+  return `${new Date(start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} · ${time(e.starts_at)}`;
+};
+
+async function showEvents() {
+  const n = showEvents.n = (showEvents.n || 0) + 1; // a newer visit or city wins over a slow older answer
+  const city = CITIES.includes(localStorage.getItem('lc_city')) ? localStorage.getItem('lc_city') : 'Munich';
+  screen('home', html`<section class="events">
+    <header class="join-head">
+      <h1 class="display" style="--chars:${chars('Pick your event')}">Pick your event</h1>
+      <div class="row find">
+        <input class="input" type="search" id="q" placeholder="Search, or paste a Luma link" aria-label="Search events, or paste a Luma link"
+          autocapitalize="none" autocomplete="off" spellcheck="false">
+        <select class="input" id="city" aria-label="City">${CITIES.map(c => html`<option ${c === city ? 'selected' : ''}>${c}</option>`)}</select>
+      </div>
+      ${exitLinks()}
+    </header>
+    <div class="main">
+      <ul class="evs" id="paste" hidden><li class="ev"><p class="ev-title">Join this Luma event</p><p class="label" id="url"></p>
+        <p class="row"><button class="btn primary" data-url><span>Join</span></button></p></li></ul>
+      <div class="field" id="list"><p class="status" id="status" role="status"></p>
+        <p class="label">The first search in a city takes up to a minute</p></div>
+    </div></section>`);
+  scramble($('#status'), `Finding events in ${city}`);
+  const list = $('#list'), paste = $('#paste'), q = $('#q');
+  let d = null;
+
+  const draw = () => {
+    const words = q.value.trim().toLowerCase(), shown = d.events.filter(e => e.title.toLowerCase().includes(words));
+    list.innerHTML = html`
+      ${d.source === 'example' && html`<p class="label sq">Example events: the server has no Luma access</p>`}
+      ${d.error && html`<p class="label sq error" role="alert">${d.error}</p>`}
+      ${shown.length ? html`<ul class="evs">${shown.map(e => html`<li class="ev">
+        <p class="ev-title">${e.title}</p>
+        <p class="label">${[when(e), e.venue || e.city].filter(Boolean).join(' · ')}</p>
+        ${e.reason && html`<p><span class="label">For you:</span> ${e.reason}</p>`}
+        <p class="row">${e.people > 0 && html`<span class="label sq here"><b>${e.people} ${e.people === 1 ? 'person' : 'people'} here</b></span>`}
+          <button class="btn primary" data-key="${e.key}"><span>Join</span></button></p></li>`)}</ul>`
+      : html`<p class="empty">No event found. Try another word or city, or paste the event's Luma link.</p>`}`;
+  };
+
+  q.oninput = () => {
+    const link = q.value.trim(), luma = LUMA.test(link);
+    paste.hidden = !luma;
+    list.hidden = luma;
+    $('#url').textContent = link;
+    if (!luma && d) draw();
+  };
+  $('#city').onchange = e => { localStorage.setItem('lc_city', e.target.value); showEvents(); };
+
+  $('.main').onclick = async e => {
+    const btn = e.target.closest('[data-key], [data-url]');
+    if (!btn) return;
+    const ev = btn.dataset.key && d.events.find(x => x.key === btn.dataset.key), link = q.value.trim();
+    const body = ev ? (ev.event_id ? { event_id: ev.event_id } : { url: ev.url })
+      : { url: /^https?:\/\//i.test(link) ? link : 'https://' + link };
+    $$('[data-key], [data-url]').forEach(b => b.disabled = true);
+    btn.classList.add('on');
+    btn.lastChild.textContent = 'Joining';
+    try {
+      await api('/api/me/event', { json: body });
+      state.me = await api('/api/me');
+      state.event = state.me.event;
+      location.hash = '#people';
+    } catch (err) {
+      toast(err.message);
+      if (err.status === 409) return boot(); // already in an event, or it has ended
+      btn.classList.remove('on');
+      btn.lastChild.textContent = 'Join';
+      $$('[data-key], [data-url]').forEach(b => b.disabled = false);
+    }
+  };
+
+  try {
+    d = await api(`/api/me/events?city=${encodeURIComponent(city)}`);
+  } catch (err) {
+    if (n !== showEvents.n || !list.isConnected) return;
+    list.innerHTML = html`<p class="label sq error" role="alert">${err.message}</p>
+      <p><button class="link" id="retry">Try again</button></p>`;
+    return void ($('#retry').onclick = showEvents);
+  }
+  if (n === showEvents.n && list.isConnected) draw();
 }
 
 function showPeople() {
@@ -940,6 +1025,7 @@ document.addEventListener('click', async e => {
     return toast(err.message);
   }
   state.me = state.map = null;
+  state.climbed = false; // a new person sees their score climb again
   sessionStorage.clear();
   history.replaceState(null, '', location.pathname);
   showJoin(btn.dataset.exit === 'leave' ? 'You left. Your data is deleted.' : '');

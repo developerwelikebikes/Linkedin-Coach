@@ -14,7 +14,8 @@ Detailed tasks with acceptance criteria: [todo.md](todo.md).
 - **Slow work runs in the background.** Join and answers return at once; the scrape and AI steps run as FastAPI background tasks and move `person.status` along: `scraping → asking → thinking → ready`. The frontend polls `GET /api/me`.
 - **Nothing can leave a person stuck.** Scrape timeout (30 s) → continue without LinkedIn. Questions step fails → 2 fixed fallback questions. Profile step fails → Summary from the join form, no Suggestions, status still `ready`.
 - **AI output is never trusted blindly.** Every structured result is validated: exactly 2 questions (topped up from fixed ones), at most 3 Matches, Match ids must exist in the event and not be the person themselves, scores clamped to 0–100.
-- **No free-form dicts in AI schemas.** OpenAI's strict structured output rejects open-ended `dict` fields, so "points per job ad" is a list of `{job_ad_id, points}` objects.
+- **No free-form dicts in AI schemas.** OpenAI's strict structured output rejects open-ended `dict` fields.
+- **Profile first, event second (changed 2026-12-10).** Join form → Coach → Suggestions with one general Profile score → event picker (Luma events, the Coach's Event picks) → People map for that event. The score no longer depends on an event's job ads.
 - **Tests never call OpenAI.** `conftest.py` replaces the Coach, voice and scraper functions with fast fakes. One manual script (`scripts/smoke_ai.py`) runs the real AI steps.
 - **Login is a cookie.** Joining sets an `httponly` cookie with a random token; `db.current_person` reads it.
 
@@ -27,15 +28,16 @@ app/
   db.py         JSON store: transaction(), delete helpers, current_person (Task 3)
   coach.py      AI steps: questions, profile, matches, event picks        (stubs T2 → T6, T7, T19)
   scrapers.py   LinkedIn scraper (Apify, or mock without APIFY_TOKEN)     (stub T2 → T4 mock → T20)
-                + MOCK events scraper                                     (stub T2 → T19)
+                + Luma events scraper (Apify, or example events)          (stub T2 → T19)
   voice.py      OpenAI speech-to-text and text-to-speech + their routes   (stub T2 → T8)
-  join.py       join, /api/me, answers                                    (T5, T12)
+  join.py       join (no event yet), /api/me, answers                     (T5, T12)
+  events.py     event picker: Luma events, Event picks, picking one       (T19)
   people.py     People map, Person card                                   (T10)
-  profile.py    Profile part: suggestions, scores, event picks            (T13, T19)
+  profile.py    Profile part: Suggestions and the Profile score           (T13)
   notes.py      sending Notes                                             (T15)
   matching.py   recompute_matches(event_id)                               (stub T2 → T14)
   cleanup.py    Leave event, 24-hour deletion                             (stub T1 → T11)
-mocks/linkedin/*.json, mocks/events.json                                  (T4, T19)
+mocks/linkedin/*.json                                                     (T4)
 seed_data.json, scripts/seed.py, scripts/reset.py, scripts/smoke_ai.py    (T9, T17)
 tests/conftest.py + one test file per task
 tests/fixtures/apify_linkedin_profiles.json   trimmed real Apify output     (T20)
@@ -56,15 +58,12 @@ LinkedInProfile(full_name, headline, about, location, current_company,
                 experience: list[Experience(title, company, years)], skills: list[str],
                 education: list[str], photo_url: str | None)       # the seam for the real Apify scraper
 Summary(headline, company, about, interests: list[str], looking_for)
-JobAd(id: int, text: str)                                           # id = the Recruiter's person id
-SuggestionOut(field: Literal["headline","about","skills","experience"], text,
-              points: list[JobAdPoints(job_ad_id, points)])
-ProfileResult(summary: Summary, suggestions: list[SuggestionOut],
-              scores: list[JobAdScore(job_ad_id, before)])          # scores empty unless Job seeker
-PersonBrief(id, name, intent, background, summary: Summary | None, job_ad, scores, is_sample)
+SuggestionOut(field: Literal["headline","about","skills","experience"], text, points: int)
+ProfileResult(summary: Summary, suggestions: list[SuggestionOut], score: int)   # one score, everyone
+PersonBrief(id, name, intent, background, summary: Summary | None, job_ad, is_sample)
 Icebreaker(common: str, starters: list[str], note_draft: str)      # starters cut to 3, note cut to 500 chars
 MatchOut(person_id: int, reason: str, icebreaker: Icebreaker)
-EventItem(id: str, title, url, starts_at, city, categories: list[str])
+EventItem(id: str, title, url, starts_at, ends_at, city, venue, categories, cover_url, about)  # id = Luma's short id
 EventPick(event_id: str, reason)
 # Wrappers for structured output (a top-level schema must be an object):
 Questions(questions)  Matches(matches)  EventPicks(picks)         # lists cut to 2 / 3 / 5
@@ -73,13 +72,14 @@ Questions(questions)  Matches(matches)  EventPicks(picks)         # lists cut to
 
 # coach.py
 async def ask_questions(form, profile: LinkedInProfile | None) -> list[str]            # ≤ 2
-async def build_profile(form, profile, answers: list[str], job_ads: list[JobAd]) -> ProfileResult
+async def build_profile(form, profile, answers: list[str]) -> ProfileResult
 async def pick_matches(me: PersonBrief, others: list[PersonBrief]) -> list[MatchOut]  # ≤ 3
 async def pick_events(me: PersonBrief, events: list[EventItem]) -> list[EventPick]   # ≤ 5
 
-# scrapers.py (LinkedIn: Apify or mock; events: mock)
+# scrapers.py (Apify with APIFY_TOKEN; LinkedIn mocks / example events without)
 async def scrape_linkedin(url: str) -> LinkedInProfile | None
-async def fetch_events(city: str, days: int = 30) -> list[EventItem]
+async def fetch_events(city: str, days: int = 30) -> list[EventItem]      # Luma, a city's next 30 days
+async def fetch_luma_event(url: str) -> EventItem | None                   # one Luma event from its link
 
 # voice.py
 async def transcribe(audio: bytes, filename: str) -> str
@@ -107,22 +107,22 @@ Depends(db.current_person) -> dict                              # a copy of my r
 | Method | Path | Task | What it does |
 |---|---|---|---|
 | GET | `/api/health` | 1 | liveness check |
-| GET | `/api/events/{event_id}` | frontend | the event's name and city for the Join screen; needs no cookie |
-| POST | `/api/events/{event_id}/join` | 5 | Join form → person + cookie; starts scrape and questions |
-| GET | `/api/me` | 5 | my status, my questions, my basics |
-| POST | `/api/me/answers` | 12 | answers → profile step → `ready` → Matches recomputed |
+| POST | `/api/join` | 5 | Join form → person (no event yet) + cookie; starts scrape and questions |
+| GET | `/api/me` | 5 | my status, my questions, my basics, my event (null until picked) |
+| POST | `/api/me/answers` | 12 | answers → profile step → `ready` |
 | GET | `/api/me/questions/{i}/audio` | 8 | question *i* as mp3 (cached) |
 | POST | `/api/voice/transcribe` | 8 | recorded audio → text |
 | GET | `/api/me/intro/audio` · `/api/me/outro/audio` | 21 | the Coach's spoken hello and goodbye (fixed text with my name, no AI call) |
 | POST | `/api/voice/session` | 21 | while I'm `asking`: a 60-second OpenAI token for live transcription (the real key stays on the server), plus the hello and goodbye text |
-| GET | `/api/me/profile` | 13 | my Suggestions and Profile scores |
-| POST | `/api/me/suggestions/{id}/deny` | 13 | every Suggestion starts accepted; denying one returns the new scores and my Summary without it |
+| GET | `/api/me/profile` | 13 | my Suggestions and my Profile score before → after |
+| POST | `/api/me/suggestions/{id}/deny` | 13 | every Suggestion starts accepted; denying one returns the new score and my Summary without it |
+| GET | `/api/me/events?city=Munich` | 19 | when `ready`: the city's Luma events (6 h cache), events with people here first, then my Event picks, then by date |
+| POST | `/api/me/event` | 19 | `{event_id}` or `{url}` of a Luma event: puts me in it (made on its first pick), then Matches recomputed |
 | GET | `/api/events/{event_id}/map` | 10 | everyone on the map, my Match ranks, my unread Notes count |
 | GET | `/api/people/{person_id}` | 10 | Person card: About them, the reason and Icebreaker if a Match, Notes between us (marks them read) |
 | POST | `/api/people/{person_id}/notes` | 15 | send a Note |
 | DELETE | `/api/me` | 11 | Leave event / Start over: delete my data, clear cookie |
 | GET | `/api/dev/login/{token}` | 10 | demo only (`DEV_LOGIN=1`): act as a seeded person, e.g. Anna's phone |
-| GET | `/api/me/event-picks` | 19 | Event picks from the mocked events list |
 
 ## Data: one JSON file
 
@@ -130,12 +130,12 @@ Depends(db.current_person) -> dict                              # a copy of my r
 
 ```json
 {
-  "events":      [{"id": 1, "name": "", "city": "", "starts_at": "", "ends_at": ""}],
-  "people":      [{"id": 1, "event_id": 1, "token": "", "name": "", "background": [], "intent": "",
+  "events":      [{"id": 1, "name": "", "city": "", "starts_at": "", "ends_at": "", "luma_id": null, "venue": ""}],
+  "people":      [{"id": 1, "event_id": null, "token": "", "name": "", "background": [], "intent": "",
                    "job_ad": null, "linkedin_url": null, "linkedin": null, "questions": [], "answers": [],
-                   "summary": null, "scores": [], "status": "scraping", "is_sample": false,
+                   "summary": null, "score": null, "event_picks": null, "status": "scraping", "is_sample": false,
                    "seeded": false, "created_at": ""}],
-  "suggestions": [{"id": 1, "person_id": 1, "field": "headline", "text": "", "points": [], "state": "open"}],
+  "suggestions": [{"id": 1, "person_id": 1, "field": "headline", "text": "", "points": 0, "state": "accepted"}],
   "matches":     [{"person_id": 1, "other_id": 2, "rank": 1, "reason": "", "icebreaker": {}}],
   "notes":       [{"id": 1, "event_id": 1, "from_id": 1, "to_id": 2, "text": "", "sent_at": "", "read_at": null}]
 }
@@ -181,7 +181,7 @@ Depends(db.current_person) -> dict                              # a copy of my r
 **Checkpoint 3:** the demo works with real OpenAI on the deployed HTTPS URL.
 
 ### Phase 4: Later feature (mocked events)
-- [ ] Task 19: Event picks from mocked events
+- [x] Task 19: Event picker with real Luma events and the Coach's Event picks; the profile now comes before the event (built 2026-12-10)
 
 **Checkpoint 4:** Event picks appear for Hans; everything else still passes.
 

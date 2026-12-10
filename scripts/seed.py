@@ -26,6 +26,8 @@ def seed(seed_data: dict) -> int:
             "starts_at": now.isoformat(),
             # 48 h, so the 24-hours-after-the-end deletion can't hit it during the hackathon
             "ends_at": (now + timedelta(hours=48)).isoformat(),
+            "luma_id": event.get("luma_id"),  # luma.com/<luma_id>: the event picker shows it as this Luma event
+            "venue": event.get("venue", ""),
         })
         for p in seed_data["people"]:
             db.add_person(
@@ -49,7 +51,7 @@ def main() -> None:
     event_id = seed(json.loads(SEED_FILE.read_text(encoding="utf-8")))
     base = os.environ.get("BASE_URL", "http://127.0.0.1:8000")
     print(f"Event id: {event_id}")
-    print(f"Join link (the QR code points here): {base}/?event={event_id}")
+    print(f"App link (the QR code points here): {base}/  -  people pick the event after their profile")
     print("Dev login (needs DEV_LOGIN=1 on the server):")
     with db.read() as data:
         for p in data["people"]:

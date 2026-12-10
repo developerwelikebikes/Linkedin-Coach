@@ -32,7 +32,3 @@ def test_ai_output_limits_cut_extras():
 def test_fake_ai_replaces_the_coach(fake_ai):
     assert asyncio.run(coach.ask_questions(JoinForm(**form()), None))
 
-
-def test_stubs_are_not_built_yet():
-    with pytest.raises(NotImplementedError):
-        asyncio.run(coach.pick_events(None, []))  # Task 19

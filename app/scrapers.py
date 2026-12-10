@@ -1,13 +1,13 @@
-"""LinkedIn scraper (Apify with APIFY_TOKEN, a mock without it) and the MOCK events scraper.
+"""LinkedIn and Luma scrapers: Apify with APIFY_TOKEN, mocks without it.
 
-Call as `scrapers.scrape_linkedin(...)` so the test fakes apply.
+Call as `scrapers.scrape_linkedin(...)`, `scrapers.fetch_events(...)` so the test fakes apply.
 """
 
 import asyncio
 import contextlib
 import os
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -24,6 +24,13 @@ MODE = "Profile details no email ($4 per 1k)"
 MAX_CHARGE_USD = 0.05  # hard spend cap per run
 WAIT_SECS = 25  # join.py gives up after 30 s; this leaves time to read and delete the dataset
 
+# Luma, ported from Hans's server/luma.mjs and events.mjs (PR #5). We keep only event facts, never host or guest data.
+LUMA_ACTOR = "data_daemon~luma-events-scraper"  # about $0.0015 an event
+LUMA_URL = re.compile(r"(?:https?://)?(?:www\.)?(?:lu\.ma|luma\.com)/([\w-]+)/?(?:[?#].*)?", re.IGNORECASE)
+LUMA_MAX_EVENTS = 30  # per feed, two feeds: a city costs at most $0.10, once per 6 h (events.py caches it)
+# Luma's city name in the local spelling -> the English one the event picker uses
+CITY_NAMES = {"münchen": "Munich", "köln": "Cologne", "wien": "Vienna", "zürich": "Zurich", "frankfurt am main": "Frankfurt"}
+
 
 async def scrape_linkedin(url: str) -> LinkedInProfile | None:
     """One person's own public LinkedIn profile. None = not a LinkedIn profile URL.
@@ -34,7 +41,7 @@ async def scrape_linkedin(url: str) -> LinkedInProfile | None:
         return None
     token = os.environ.get("APIFY_TOKEN")
     if token:
-        items = await _run_actor(token, {"profileScraperMode": MODE, "queries": [f"https://www.linkedin.com/in/{found[1]}"]})
+        items = await _run_actor(token, ACTOR, {"profileScraperMode": MODE, "queries": [f"https://www.linkedin.com/in/{found[1]}"]})
         if not items:
             raise LookupError("Apify returned no profile (is it public?)")
         return to_profile(items[0])
@@ -46,14 +53,16 @@ async def scrape_linkedin(url: str) -> LinkedInProfile | None:
     return LinkedInProfile.model_validate_json(path.read_text(encoding="utf-8"))
 
 
-async def _run_actor(token: str, actor_input: dict) -> list[dict]:
+async def _run_actor(
+    token: str, actor: str, actor_input: dict, wait: int = WAIT_SECS, max_charge: float = MAX_CHARGE_USD
+) -> list[dict]:
     """Run the actor, read its dataset, then delete the dataset so Apify keeps no copy."""
     async with httpx.AsyncClient(
-        base_url=APIFY, headers={"Authorization": f"Bearer {token}"}, timeout=WAIT_SECS + 5
+        base_url=APIFY, headers={"Authorization": f"Bearer {token}"}, timeout=wait + 5
     ) as client:
         r = await client.post(
-            f"/acts/{ACTOR}/runs",
-            params={"waitForFinish": WAIT_SECS, "maxTotalChargeUsd": MAX_CHARGE_USD},
+            f"/acts/{actor}/runs",
+            params={"waitForFinish": wait, "maxTotalChargeUsd": max_charge},
             json=actor_input,
         )
         r.raise_for_status()
@@ -66,7 +75,7 @@ async def _run_actor(token: str, actor_input: dict) -> list[dict]:
             r.raise_for_status()
             return r.json()
         finally:
-            # ponytail: a run still going after WAIT_SECS loses its dataset and fails; abort it first if that ever costs.
+            # ponytail: a run still going after `wait` loses its dataset and fails; abort it first if that ever costs.
             with contextlib.suppress(httpx.HTTPError):
                 await client.delete(f"/datasets/{dataset}")
 
@@ -112,6 +121,80 @@ def _years(e: dict) -> float | None:
     return float(((e.get("endDate") or {}).get("year") or date.today().year) - start)
 
 
+def luma_slug(url: str) -> str | None:
+    """'https://lu.ma/abc?x' and 'luma.com/abc' -> 'abc', Luma's short id for the event. None = not a Luma link."""
+    found = LUMA_URL.fullmatch((url or "").strip())
+    return found[1].lower() if found else None
+
+
 async def fetch_events(city: str, days: int = 30) -> list[EventItem]:
-    """MOCK of the daily events scrape: events in `city` in the next `days` days. Task 19."""
-    raise NotImplementedError
+    """Upcoming public Luma events in `city`. Without APIFY_TOKEN: the example events."""
+    token = os.environ.get("APIFY_TOKEN")
+    if not token:
+        return example_events(city)
+    feed = {"cities": [city], "daysAhead": days, "includeDetails": True, "eventFormat": "any", "maxEvents": LUMA_MAX_EVENTS}
+    # Two runs, as in Hans's events.mjs: the city's general feed (mostly social), and its AI / tech / climate
+    # feeds, which the actor only reads when categories are set (and then it skips the general one).
+    general, topical = await asyncio.gather(
+        _run_actor(token, LUMA_ACTOR, feed, wait=90, max_charge=0.05),
+        _run_actor(token, LUMA_ACTOR, {**feed, "categories": ["ai", "tech", "climate"], "maxEventsPerSource": 15},
+                   wait=90, max_charge=0.05),
+    )
+    events = {e.id: e for e in map(to_event, [*general, *topical]) if e}  # the topical copy has the categories
+    return sorted(events.values(), key=lambda e: e.starts_at)
+
+
+async def fetch_luma_event(url: str) -> EventItem | None:
+    """One public Luma event from its link. None = not a Luma link, or no public event there."""
+    slug = luma_slug(url)
+    if not slug:
+        return None
+    token = os.environ.get("APIFY_TOKEN")
+    if not token:
+        return next((e for e in example_events("Munich") if e.id == slug), None)
+    actor_input = {"cities": [], "startUrls": [f"https://luma.com/{slug}"], "maxEvents": 1, "includeDetails": False}
+    items = await _run_actor(token, LUMA_ACTOR, actor_input, wait=60, max_charge=0.02)
+    return next((e for e in map(to_event, items) if e), None)
+
+
+def to_event(e: dict) -> EventItem | None:
+    """Map one item of the Luma actor onto EventItem. None when it has no link, name or start."""
+    slug = luma_slug(e.get("url") or "")
+    if not (slug and e.get("name") and e.get("startAt")):
+        return None
+    venue = e.get("venue") or ""
+    return EventItem(
+        id=slug,
+        title=str(e["name"])[:160],
+        url=f"https://luma.com/{slug}",
+        starts_at=e["startAt"],
+        ends_at=e.get("endAt"),
+        city=CITY_NAMES.get((e.get("city") or "").lower(), e.get("city") or ""),
+        venue=str(venue.get("name") or "" if isinstance(venue, dict) else venue)[:120],
+        categories=[str(c) for c in e.get("categories") or []][:6],
+        cover_url=e.get("coverUrl"),
+        about=str(e.get("description") or "")[:1500],
+    )
+
+
+def example_events(city: str) -> list[EventItem]:
+    """Made-up events, clearly marked, for tests and for running without APIFY_TOKEN."""
+    today = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    at = lambda days, hour: (today + timedelta(days=days)).replace(hour=hour).isoformat()  # noqa: E731
+    rows = [
+        ("example-ai-builders", "AI Builders Meetup (example)", 3, 17, ["AI", "Tech"],
+         "Short talks and demos from people building with AI agents, then drinks and networking."),
+        ("example-founders-night", "Founders Night (example)", 5, 18, ["Business"],
+         "Founders, small business owners and investors meet. Find a co-founder or a business partner."),
+        ("example-tech-careers", "Tech Career Evening (example)", 8, 17, ["Tech", "Career"],
+         "Companies hiring in software, data and product meet candidates. Bring your CV."),
+        ("example-data-workshop", "Hands-on Workshop: Dashboards with Python (example)", 10, 16, ["Tech", "Data"],
+         "Build a dashboard from real data with Python and SQL. Bring a laptop."),
+        ("example-ebike-mobility", "E-Bike & Mobility Meetup (example)", 13, 18, ["Mobility"],
+         "Bike shops, mechanics and mobility startups swap stories and jobs."),
+    ]
+    return [
+        EventItem(id=i, title=t, url=f"https://luma.com/{i}", starts_at=at(d, h), ends_at=at(d, h + 3), city=city,
+                  venue="Example venue", categories=c, about=a)
+        for i, t, d, h, c, a in rows
+    ]

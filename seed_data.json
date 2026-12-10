@@ -1,5 +1,5 @@
 {
- "event": {"name": "Munich Networking Night", "city": "Munich"},
+ "event": {"name": "Claude Impact Lab", "city": "Munich", "luma_id": "claude-yioz", "venue": "KI-Campus Tucherpark"},
  "people": [
   {
    "name": "Sara", "intent": "networker", "background": ["b2c"], "is_sample": false,

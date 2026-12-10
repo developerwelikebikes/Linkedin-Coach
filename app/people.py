@@ -40,7 +40,7 @@ def people_map(event_id: int, me: dict = Depends(db.current_person)):
 def person_card(person_id: int, me: dict = Depends(db.current_person)):
     with db.read() as data:
         other = db.person(data, person_id)
-        if other is None or other["event_id"] != me["event_id"]:
+        if other is None or me["event_id"] is None or other["event_id"] != me["event_id"]:
             raise HTTPException(status_code=404, detail="Not at your event")
         summary = other["summary"] or {}
         match = next((m for m in data["matches"] if m["person_id"] == me["id"] and m["other_id"] == person_id), None)

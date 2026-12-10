@@ -1,16 +1,15 @@
-"""Join flow: the Join form, then scrape + Coach questions in the background; GET /api/me;
-the answers, then the Coach's Profile step in the background."""
+"""Join flow: the Join form (no event yet), then scrape + Coach questions in the background; GET /api/me;
+the answers, then the Coach's Profile step in the background. The event is picked after that (events.py)."""
 
 import asyncio
 import logging
-from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, StringConstraints
 
-from app import coach, db, matching, scrapers
-from app.models import JobAd, JoinForm, LinkedInProfile, ProfileResult, Summary
+from app import coach, db, scrapers
+from app.models import JoinForm, LinkedInProfile, ProfileResult, Summary
 from app.profile import with_suggestions
 
 router = APIRouter()
@@ -24,36 +23,11 @@ FALLBACK_QUESTIONS = [
 ]
 
 
-def _ended(ends_at: str) -> bool:
-    if not ends_at:
-        return False
-    end = datetime.fromisoformat(ends_at)
-    if end.tzinfo is None:
-        end = end.replace(tzinfo=timezone.utc)
-    return end < datetime.now(timezone.utc)
-
-
-@router.get("/api/events/{event_id}")
-def event_info(event_id: int):
-    """What the Join screen shows before anyone has a cookie: the event's name and city."""
-    with db.read() as data:
-        event = db.event(data, event_id)
-        if event is None:
-            raise HTTPException(status_code=404, detail="Event not found")
-        return {"id": event["id"], "name": event["name"], "city": event["city"], "ended": _ended(event["ends_at"])}
-
-
-@router.post("/api/events/{event_id}/join")
-def join(event_id: int, form: JoinForm, response: Response, background_tasks: BackgroundTasks):
+@router.post("/api/join")
+def join(form: JoinForm, response: Response, background_tasks: BackgroundTasks):
     with db.transaction() as data:
-        event = db.event(data, event_id)
-        if event is None:
-            raise HTTPException(status_code=404, detail="Event not found")
-        if _ended(event["ends_at"]):
-            raise HTTPException(status_code=409, detail="This event has ended")
         person = db.add_person(
             data,
-            event_id=event_id,
             name=form.name,
             intent=form.intent,
             background=form.background,
@@ -97,7 +71,11 @@ async def get_to_know(person_id: int, form: JoinForm) -> None:
 
 @router.get("/api/me")
 def me(person: dict = Depends(db.current_person)):
-    return {k: person[k] for k in ("id", "event_id", "name", "intent", "background", "status", "questions")}
+    out = {k: person[k] for k in ("id", "event_id", "name", "intent", "background", "status", "questions")}
+    with db.read() as data:
+        event = db.event(data, person["event_id"])
+        out["event"] = {k: event[k] for k in ("id", "name", "city", "starts_at", "ends_at")} if event else None
+    return out
 
 
 Answer = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
@@ -129,7 +107,7 @@ def fallback_profile(form: JoinForm, profile: LinkedInProfile | None, answers: l
         interests=p.skills[:3],
         looking_for=answers[0] if answers else "",
     )
-    return ProfileResult(summary=summary, suggestions=[], scores=[])
+    return ProfileResult(summary=summary, suggestions=[], score=0)
 
 
 async def build_my_profile(person_id: int) -> None:
@@ -139,7 +117,6 @@ async def build_my_profile(person_id: int) -> None:
         me = db.person(data, person_id)
         if me is None:
             return
-        event_id = me["event_id"]
         answers = list(me["answers"])
         form = JoinForm(
             name=me["name"],
@@ -150,14 +127,11 @@ async def build_my_profile(person_id: int) -> None:
             consent=True,
         )
         profile = LinkedInProfile.model_validate(me["linkedin"]) if me["linkedin"] else None
-        job_ads = [
-            JobAd(id=p["id"], text=p["job_ad"])
-            for p in data["people"]
-            if p["event_id"] == event_id and p["intent"] == "recruiter" and p["id"] != person_id and p["job_ad"]
-        ]
 
+    score = None  # no score when the Coach failed: the form-based Summary was never scored
     try:
-        result = await coach.build_profile(form, profile, answers, job_ads)
+        result = await coach.build_profile(form, profile, answers)
+        score = result.score
     except Exception:
         log.exception("build_profile failed for person %s; using a form-based Summary", person_id)
         result = fallback_profile(form, profile, answers)
@@ -166,7 +140,7 @@ async def build_my_profile(person_id: int) -> None:
         me = db.person(data, person_id)
         if me is None:
             return  # they left meanwhile
-        me["scores"] = [s.model_dump() for s in result.scores]
+        me["score"] = score
         for s in result.suggestions:
             data["suggestions"].append(
                 {
@@ -174,12 +148,11 @@ async def build_my_profile(person_id: int) -> None:
                     "person_id": person_id,
                     "field": s.field,
                     "text": s.text,
-                    "points": [p.model_dump() for p in s.points],
+                    "points": s.points,
                     "state": "accepted",  # accepted from the start; the person can only deny one (profile.py)
                 }
             )
         mine = [s for s in data["suggestions"] if s["person_id"] == person_id]
         me["summary_before"] = result.summary.model_dump()  # as the Coach wrote it; denying falls back to it
         me["summary"] = with_suggestions(me["summary_before"], mine)
-        me["status"] = "ready"
-    await matching.recompute_matches(event_id)
+        me["status"] = "ready"  # next: they pick their event, which computes their Matches (events.py)

@@ -15,8 +15,8 @@ sys.path.insert(0, str(ROOT))  # so `from app import coach` works when run as a 
 
 from dotenv import load_dotenv  # noqa: E402
 
-from app import coach  # noqa: E402
-from app.models import JobAd, JoinForm, LinkedInProfile, PersonBrief, Summary  # noqa: E402
+from app import coach, scrapers  # noqa: E402
+from app.models import JoinForm, LinkedInProfile, PersonBrief, Summary  # noqa: E402
 
 HANS_FILE = ROOT / "mocks" / "linkedin" / "hans.json"
 HANS_INLINE = LinkedInProfile(
@@ -38,21 +38,19 @@ HANS_ANSWERS = [
     "I've spent about eight years on e-bikes; I diagnose Bosch and Shimano motors and batteries that other shops give up on.",
 ]
 
-ANNA_AD = JobAd(
-    id=2,
-    text="""Bike mechanic (m/f/d) at BikeCo, Munich, full-time.
+ANNA_ID = 2
+ANNA_AD = """Bike mechanic (m/f/d) at BikeCo, Munich, full-time.
 You service and repair city bikes and e-bikes in our workshop: e-bike diagnostics (Bosch, Shimano),
 batteries, brakes, gears and wheels. You explain repairs to customers in plain words.
 You have: training as a Zweiradmechatroniker or 3+ years in a bike workshop, e-bike experience,
 good German and some English.
-We offer: a modern workshop, paid e-bike certifications, a JobRad bike lease and 30 days off.""",
-)
+We offer: a modern workshop, paid e-bike certifications, a JobRad bike lease and 30 days off."""
 
 
 def _brief(id, name, intent, background, headline, company, interests, looking_for, job_ad=None):
     summary = Summary(headline=headline, company=company, about="", interests=interests, looking_for=looking_for)
     return PersonBrief(
-        id=id, name=name, intent=intent, background=background, summary=summary, job_ad=job_ad, scores=[], is_sample=True
+        id=id, name=name, intent=intent, background=background, summary=summary, job_ad=job_ad, is_sample=True
     )
 
 
@@ -63,7 +61,7 @@ OTHERS = [
            job_ad="Senior Java backend developer at PayFlow, a Munich fintech. 5+ years of Java and Spring, "
                   "Kubernetes, PostgreSQL. Hybrid, English-speaking team."),
     _brief(2, "Anna", "recruiter", ["b2c"], "Workshop lead at BikeCo", "BikeCo", ["e-bikes", "cycling", "team building"],
-           "A bike mechanic for our Munich workshop", job_ad=ANNA_AD.text),
+           "A bike mechanic for our Munich workshop", job_ad=ANNA_AD),
     _brief(4, "Lena", "networker", ["student"], "Urban mobility student at TUM", "TUM", ["cycling", "urban mobility", "startups"],
            "People who work on bikes and mobility"),
     _brief(5, "Sofia", "partner_seeker", ["b2c"], "Owner of Kaffeehaus Sofia", "Kaffeehaus Sofia", ["coffee", "events", "baking"],
@@ -83,18 +81,18 @@ async def run_once(hans: LinkedInProfile) -> bool:
     for q in questions:
         print(f"  - {q}")
 
-    profile = await timed("build_profile", coach.build_profile(HANS_FORM, hans, HANS_ANSWERS, [ANNA_AD]))
+    profile = await timed("build_profile", coach.build_profile(HANS_FORM, hans, HANS_ANSWERS))
     print(f"  Summary: {profile.summary.model_dump_json()}")
-    for s in profile.scores:
-        print(f"  Before score for job ad {s.job_ad_id}: {s.before}")
+    print(f"  Profile score: {profile.score} -> {profile.score + sum(s.points for s in profile.suggestions)}")
     for s in profile.suggestions:
-        points = ", ".join(f"+{p.points} for job ad {p.job_ad_id}" for p in s.points) or "no points"
-        print(f"  [{s.field}] {s.text}  ({points})")
+        print(f"  [{s.field}] {s.text}  (+{s.points})")
 
     me = PersonBrief(
-        id=1, name="Hans", intent="job_seeker", background=[], summary=profile.summary, job_ad=None,
-        scores=profile.scores, is_sample=False,
+        id=1, name="Hans", intent="job_seeker", background=[], summary=profile.summary, job_ad=None, is_sample=False,
     )
+    picks = await timed("pick_events", coach.pick_events(me, scrapers.example_events("Munich")))
+    for p in picks:
+        print(f"  {p.event_id}: {p.reason}")
     matches = await timed("pick_matches", coach.pick_matches(me, OTHERS))
     names = {o.id: o.name for o in OTHERS}
     for rank, m in enumerate(matches, 1):
@@ -103,7 +101,7 @@ async def run_once(hans: LinkedInProfile) -> bool:
         for starter in m.icebreaker.starters:
             print(f"     - {starter}")
         print(f"     note: {m.icebreaker.note_draft}")
-    anna_first = bool(matches) and matches[0].person_id == ANNA_AD.id
+    anna_first = bool(matches) and matches[0].person_id == ANNA_ID
     print(f"\nAnna is #1: {'yes' if anna_first else 'NO'}")
     return anna_first
 

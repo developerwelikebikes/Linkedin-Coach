@@ -1,4 +1,4 @@
-"""Shared contracts. Every lane codes against these; only Phase 0 edits this file.
+"""Shared contracts between the modules.
 
 AI output models (Questions, Summary, ProfileResult, Matches, EventPicks and their parts)
 have no defaults on purpose: OpenAI's structured output wants every field required.
@@ -75,31 +75,16 @@ class Summary(BaseModel):
     looking_for: str
 
 
-class JobAd(BaseModel):
-    id: int  # the Recruiter's person id
-    text: str
-
-
-class JobAdPoints(BaseModel):
-    job_ad_id: int
-    points: int
-
-
-class JobAdScore(BaseModel):
-    job_ad_id: int
-    before: int
-
-
 class SuggestionOut(BaseModel):
     field: ProfileField
     text: str
-    points: list[JobAdPoints]
+    points: int  # how much the score goes up once they paste this into LinkedIn
 
 
 class ProfileResult(BaseModel):
     summary: Summary
     suggestions: Annotated[list[SuggestionOut], _cut(5)]
-    scores: list[JobAdScore]  # empty unless the person is a Job seeker
+    score: int  # 0-100: how well the profile, as written now, shows what they want
 
 
 class Icebreaker(BaseModel):
@@ -128,7 +113,6 @@ class PersonBrief(BaseModel):
     background: list[Background]
     summary: Summary | None
     job_ad: str | None
-    scores: list[JobAdScore]
     is_sample: bool
 
 
@@ -136,12 +120,16 @@ class PersonBrief(BaseModel):
 
 
 class EventItem(BaseModel):
-    id: str
+    id: str  # Luma's short id from the link: luma.com/<id>
     title: str
     url: str
-    starts_at: str  # ISO date
-    city: str
-    categories: list[str]
+    starts_at: str  # ISO date-time
+    ends_at: str | None = None
+    city: str = ""
+    venue: str = ""
+    categories: list[str] = []
+    cover_url: str | None = None
+    about: str = ""  # the start of the description, for the Coach's picks
 
 
 class EventPick(BaseModel):

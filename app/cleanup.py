@@ -20,7 +20,8 @@ def leave(response: Response, background: BackgroundTasks, me: dict = Depends(db
     with db.transaction() as data:
         db.delete_person(data, me["id"])
     response.delete_cookie("token")
-    background.add_task(matching.recompute_matches, me["event_id"])
+    if me["event_id"] is not None:
+        background.add_task(matching.recompute_matches, me["event_id"])
 
 
 def _utc(iso: str) -> datetime:
@@ -30,12 +31,15 @@ def _utc(iso: str) -> datetime:
 
 
 def purge_expired(now: datetime) -> int:
-    """Delete every event that ended more than 24 hours before `now`, with all its data."""
+    """Delete every event that ended more than 24 hours before `now`, with all its data, and everyone
+    who joined more than 24 hours ago but never picked an event. Returns how many events."""
     cutoff = now - timedelta(hours=24)
     with db.transaction() as data:
         expired = [e["id"] for e in data["events"] if e["ends_at"] and _utc(e["ends_at"]) < cutoff]
         for event_id in expired:
             db.delete_event(data, event_id)
+        for p in [p for p in data["people"] if p["event_id"] is None and _utc(p["created_at"]) < cutoff]:
+            db.delete_person(data, p["id"])
     return len(expired)
 
 

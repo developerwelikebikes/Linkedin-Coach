@@ -173,9 +173,9 @@ textarea.input { display: block; resize: vertical; min-height: 96px; }
 .error.sq::before { background: var(--recruiter); }
 
 /* ---------- 1. Join ---------- */
-.join { display: grid; gap: 40px; padding: 24px var(--gutter) 64px; }
+.join, .events { display: grid; gap: 40px; padding: 24px var(--gutter) 64px; }
 .join-head { display: grid; gap: 12px; min-width: 0; }
-.join h1 { font-size: min(12vw, 96px, calc(92vw / var(--chars) / .72)); }
+.join h1, .events h1 { font-size: min(12vw, 96px, calc(92vw / var(--chars) / .72)); }
 .form { display: grid; gap: 28px; }
 .intents { display: grid; gap: 8px; }
 .intent { position: relative; }
@@ -188,9 +188,9 @@ textarea.input { display: block; resize: vertical; min-height: 96px; }
 .form > .btn { min-height: 56px; }
 @media (min-width: 520px) { .intents { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 900px) {
-  .join { grid-template-columns: repeat(6, 1fr); gap: 0; padding-top: 48px; }
+  .join, .events { grid-template-columns: repeat(6, 1fr); gap: 0; padding-top: 48px; }
   .join-head { grid-column: 1 / 4; position: sticky; top: calc(var(--header) + 48px); align-self: start; padding: 0 24px 0 10px; }
-  .join h1 { font-size: min(7.4vw, 136px, calc(44vw / var(--chars) / .72)); }
+  .join h1, .events h1 { font-size: min(7.4vw, 136px, calc(44vw / var(--chars) / .72)); }
   .form { grid-column: 4 / 7; padding-left: 10px; }
 }
 
@@ -353,6 +353,17 @@ li[data-same] .arrow, li[data-same] .after { display: none; }
 .sug [data-do="copy"] { margin-left: auto; }
 .exit { order: 9; display: flex; gap: 24px; }
 .empty { margin-top: 16px; }
+.next { margin-top: 28px; }
+.next .btn { width: 100%; min-height: 56px; }
+
+/* ---------- 4. Home: Events (same rows as the Suggestions) ---------- */
+.find { flex-wrap: nowrap; gap: 8px; }
+.find .input:first-child { flex: 1; min-width: 0; }
+select.input { width: auto; }
+.ev { display: grid; gap: 10px; padding: 20px 0; border-top: 1px solid var(--ink-30); }
+.ev-title { font-size: var(--fs-md); font-weight: 500; overflow-wrap: anywhere; }
+.ev .btn { margin-left: auto; }
+.here::before { background: var(--accent); }
 @media (min-width: 900px) {
   .profile { grid-template-columns: repeat(6, 1fr); gap: 0; align-items: start; padding-top: 32px; }
   .side { display: grid; gap: 36px; grid-column: 1 / 4; position: sticky; top: calc(var(--header) + 32px); padding: 0 24px 0 10px; }

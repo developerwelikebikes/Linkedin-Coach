@@ -21,7 +21,7 @@ from pathlib import Path
 
 from fastapi import Cookie, HTTPException, Response
 
-from app.models import JobAdScore, PersonBrief, Summary
+from app.models import PersonBrief, Summary
 
 LISTS = ("events", "people", "suggestions", "matches", "notes")
 
@@ -101,7 +101,7 @@ def person(data: dict, person_id: int) -> dict | None:
 def add_person(
     data: dict,
     *,
-    event_id: int,
+    event_id: int | None = None,
     name: str,
     intent: str,
     background: list[str] | None = None,
@@ -115,7 +115,7 @@ def add_person(
     """The one place that decides what a person record looks like."""
     record = {
         "id": next_id(data, "people"),
-        "event_id": event_id,
+        "event_id": event_id,  # None until they pick their event
         "token": secrets.token_urlsafe(24),
         "name": name,
         "background": background or [],
@@ -126,7 +126,8 @@ def add_person(
         "questions": [],
         "answers": [],
         "summary": summary,
-        "scores": [],
+        "score": None,  # the Profile score before Suggestions (0-100); None when the Coach failed
+        "event_picks": None,  # the Coach's picks from the city's Luma events (events.py)
         "status": status,  # scraping -> asking -> thinking -> ready
         "is_sample": is_sample,
         "seeded": seeded,
@@ -160,7 +161,6 @@ def _brief(p: dict) -> PersonBrief:
         background=p["background"],
         summary=Summary(**p["summary"]) if p["summary"] else None,
         job_ad=p["job_ad"],
-        scores=[JobAdScore(**s) for s in p["scores"]],
         is_sample=p["is_sample"],
     )
 

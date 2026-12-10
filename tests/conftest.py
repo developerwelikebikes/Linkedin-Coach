@@ -1,11 +1,13 @@
-"""Shared test fixtures. Only Phase 0 edits this file.
+"""Shared test fixtures.
 
 - `fake_ai`: replaces every OpenAI / scraper call with a fast, deterministic fake.
   Works because the app calls them as `coach.x(...)`, `voice.x(...)`, `scrapers.x(...)`.
 - `client`: a TestClient on a fresh, temporary JSON database, with `fake_ai` on.
 """
 
+import asyncio
 import os
+from collections import defaultdict
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,13 +16,11 @@ from fastapi.testclient import TestClient
 # never overrides a variable that already exists, so empty ones here keep a real .env out.
 os.environ.update(OPENAI_API_KEY="", APIFY_TOKEN="")
 
-from app import coach, scrapers, voice
+from app import coach, events, scrapers, voice
 from app.models import (
     EventItem,
     EventPick,
     Icebreaker,
-    JobAdPoints,
-    JobAdScore,
     LinkedInProfile,
     MatchOut,
     ProfileResult,
@@ -35,7 +35,7 @@ async def fake_ask_questions(form, profile):
     return list(FAKE_QUESTIONS)
 
 
-async def fake_build_profile(form, profile, answers, job_ads):
+async def fake_build_profile(form, profile, answers):
     summary = Summary(
         headline=profile.headline if profile else form.name,
         company=profile.current_company if profile else "",
@@ -47,16 +47,15 @@ async def fake_build_profile(form, profile, answers, job_ads):
         SuggestionOut(
             field="headline",
             text=f"{form.name} | sharper headline",
-            points=[JobAdPoints(job_ad_id=j.id, points=15) for j in job_ads],
+            points=15,
         ),
         SuggestionOut(
             field="skills",
             text="Customer service",
-            points=[JobAdPoints(job_ad_id=j.id, points=10) for j in job_ads],
+            points=10,
         ),
     ]
-    scores = [JobAdScore(job_ad_id=j.id, before=50) for j in job_ads] if form.intent == "job_seeker" else []
-    return ProfileResult(summary=summary, suggestions=suggestions, scores=scores)
+    return ProfileResult(summary=summary, suggestions=suggestions, score=50)
 
 
 async def fake_pick_matches(me, others):
@@ -90,11 +89,22 @@ async def fake_scrape_linkedin(url):
     return LinkedInProfile(full_name="Hans Test", headline="Mechanic", current_company="Radhaus", location="Munich")
 
 
+FAKE_EVENTS = [
+    EventItem(id="e1", title="Bike Tech Meetup", url="https://luma.com/e1", starts_at="2030-01-05T18:00:00+00:00", city="Munich"),
+    EventItem(id="e2", title="Career Fair", url="https://luma.com/e2", starts_at="2030-01-10T17:00:00+00:00", city="Munich"),
+    EventItem(id="e3", title="Old Meetup", url="https://luma.com/e3", starts_at="2020-01-10T17:00:00+00:00", city="Munich"),
+]
+
+
 async def fake_fetch_events(city, days=30):
-    return [
-        EventItem(id="e1", title="Bike Tech Meetup", url="https://example.com/e1", starts_at="2030-01-05", city=city, categories=["tech"]),
-        EventItem(id="e2", title="Career Fair", url="https://example.com/e2", starts_at="2030-01-10", city=city, categories=["jobs"]),
-    ]
+    return [e.model_copy(update={"city": city}) for e in FAKE_EVENTS]
+
+
+async def fake_fetch_luma_event(url):
+    """Only luma.com/new-event exists, besides the city list."""
+    if scrapers.luma_slug(url) != "new-event":
+        return None
+    return EventItem(id="new-event", title="New Event", url="https://luma.com/new-event", starts_at="2030-02-01T18:00:00+00:00", city="Munich")
 
 
 async def fake_transcribe(audio, filename):
@@ -117,6 +127,9 @@ def fake_ai(monkeypatch):
     monkeypatch.setattr(coach, "pick_events", fake_pick_events)
     monkeypatch.setattr(scrapers, "scrape_linkedin", fake_scrape_linkedin)
     monkeypatch.setattr(scrapers, "fetch_events", fake_fetch_events)
+    monkeypatch.setattr(scrapers, "fetch_luma_event", fake_fetch_luma_event)
+    monkeypatch.setattr(events, "_cache", {})  # every test scrapes afresh
+    monkeypatch.setattr(events, "_locks", defaultdict(asyncio.Lock))
     monkeypatch.setattr(voice, "transcribe", fake_transcribe)
     monkeypatch.setattr(voice, "speak", fake_speak)
     monkeypatch.setattr(voice, "live_token", fake_live_token)

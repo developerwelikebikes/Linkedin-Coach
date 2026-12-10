@@ -6,11 +6,11 @@ from typing import get_args
 from app import coach
 from app.models import (
     Background,
+    EventItem,
+    EventPick,
+    EventPicks,
     Icebreaker,
     Intent,
-    JobAd,
-    JobAdPoints,
-    JobAdScore,
     JoinForm,
     LinkedInProfile,
     Matches,
@@ -58,12 +58,12 @@ def form(**kw):
     return JoinForm(**({"name": "Hans", "intent": "job_seeker", "consent": True} | kw))
 
 
-def sugg(*points, field="headline"):
-    return SuggestionOut(field=field, text="new text", points=[JobAdPoints(job_ad_id=i, points=p) for i, p in points])
+def sugg(points, field="headline"):
+    return SuggestionOut(field=field, text="new text", points=points)
 
 
-def result(suggestions, scores):
-    return ProfileResult(summary=SUMMARY, suggestions=suggestions, scores=[JobAdScore(job_ad_id=i, before=b) for i, b in scores])
+def result(suggestions, score):
+    return ProfileResult(summary=SUMMARY, suggestions=suggestions, score=score)
 
 
 def match(person_id):
@@ -73,7 +73,7 @@ def match(person_id):
 
 def brief(id, intent="networker", **kw):
     return PersonBrief(
-        id=id, name=f"P{id}", intent=intent, background=[], summary=SUMMARY, job_ad=None, scores=[], is_sample=False
+        id=id, name=f"P{id}", intent=intent, background=[], summary=SUMMARY, job_ad=None, is_sample=False
     ).model_copy(update=kw)
 
 
@@ -103,56 +103,26 @@ def test_tailoring_for_returns_exactly_the_paragraphs_that_apply():
 # ---------- clean_profile ----------
 
 
-def test_clean_profile_clamps_before_scores_and_points():
-    r = result([sugg((2, -5)), sugg((3, 250))], [(2, -10), (3, 150)])
-    cleaned = coach.clean_profile(r, [2, 3], "job_seeker")
-    assert [(s.job_ad_id, s.before) for s in cleaned.scores] == [(2, 0), (3, 100)]
-    assert [p.points for s in cleaned.suggestions for p in s.points] == [0, 0]  # 100 before leaves no room
-
-
-def test_clean_profile_drops_unknown_job_ads_and_points_without_a_score():
-    r = result([sugg((2, 10), (99, 10), (3, 10))], [(2, 40), (99, 40)])
-    cleaned = coach.clean_profile(r, [2, 3], "job_seeker")
-    assert [s.job_ad_id for s in cleaned.scores] == [2]
-    assert [p.job_ad_id for p in cleaned.suggestions[0].points] == [2]
-
-
-def test_clean_profile_keeps_the_first_score_per_job_ad():
-    cleaned = coach.clean_profile(result([], [(2, 40), (2, 90)]), [2], "job_seeker")
-    assert [(s.job_ad_id, s.before) for s in cleaned.scores] == [(2, 40)]
+def test_clean_profile_clamps_the_score_and_points():
+    assert coach.clean_profile(result([sugg(-5)], -10)).score == 0
+    cleaned = coach.clean_profile(result([sugg(30), sugg(-5)], 140))
+    assert cleaned.score == 100
+    assert [s.points for s in cleaned.suggestions] == [0, 0]  # 100 before leaves no room
 
 
 def test_clean_profile_scales_points_down_to_fit_under_100():
-    r = result([sugg((2, 30)), sugg((2, 40))], [(2, 50)])
-    cleaned = coach.clean_profile(r, [2], "job_seeker")
-    points = [s.points[0].points for s in cleaned.suggestions]
+    points = [s.points for s in coach.clean_profile(result([sugg(30), sugg(40)], 50)).suggestions]
     assert points == [21, 28]  # 30 * 50 // 70, 40 * 50 // 70
     assert 50 + sum(points) <= 100
 
 
 def test_clean_profile_leaves_points_alone_when_they_fit():
-    r = result([sugg((2, 12)), sugg((2, 20))], [(2, 48)])
-    cleaned = coach.clean_profile(r, [2], "job_seeker")
-    assert [s.points[0].points for s in cleaned.suggestions] == [12, 20]
-
-
-def test_clean_profile_scales_each_job_ad_on_its_own():
-    r = result([sugg((2, 40), (3, 40))], [(2, 80), (3, 10)])
-    cleaned = coach.clean_profile(r, [2, 3], "job_seeker")
-    assert [(p.job_ad_id, p.points) for p in cleaned.suggestions[0].points] == [(2, 20), (3, 40)]
-
-
-def test_clean_profile_gives_no_scores_to_anyone_but_job_seekers():
-    for intent in ("recruiter", "partner_seeker", "networker"):
-        cleaned = coach.clean_profile(result([sugg((2, 10))], [(2, 50)]), [2], intent)
-        assert cleaned.scores == []
-        assert cleaned.suggestions[0].points == []
-        assert cleaned.summary == SUMMARY
+    assert [s.points for s in coach.clean_profile(result([sugg(12), sugg(20)], 45)).suggestions] == [12, 20]
 
 
 def test_clean_profile_keeps_at_most_5_suggestions():
-    r = ProfileResult.model_construct(summary=SUMMARY, suggestions=[sugg(field="about")] * 7, scores=[])
-    assert len(coach.clean_profile(r, [], "networker").suggestions) == 5
+    r = ProfileResult.model_construct(summary=SUMMARY, suggestions=[sugg(5, field="about")] * 7, score=40)
+    assert len(coach.clean_profile(r).suggestions) == 5
 
 
 # ---------- clean_matches ----------
@@ -195,23 +165,13 @@ def test_ask_questions_sends_the_linkedin_profile(monkeypatch):
     assert "Mechanic at Radhaus" in llm.prompt()
 
 
-def test_build_profile_cleans_scores_for_a_job_seeker(monkeypatch):
-    llm = fake_llm(monkeypatch, result([sugg((2, 20), (99, 5))], [(2, 90), (99, 50)]))
-    ads = [JobAd(id=2, text="Bike mechanic at BikeCo")]
-    out = asyncio.run(coach.build_profile(form(), None, ["Ich suche einen Job"], ads))
-    assert [(s.job_ad_id, s.before) for s in out.scores] == [(2, 90)]
-    assert [(p.job_ad_id, p.points) for p in out.suggestions[0].points] == [(2, 10)]
+def test_build_profile_scores_and_cleans(monkeypatch):
+    llm = fake_llm(monkeypatch, result([sugg(30), sugg(40)], 50))
+    out = asyncio.run(coach.build_profile(form(), None, ["Ich suche einen Job"]))
+    assert out.score == 50 and [s.points for s in out.suggestions] == [21, 28]
     assert llm.effort == "medium" and llm.schema is ProfileResult
-    assert "[job ad id 2]\nBike mechanic at BikeCo" in llm.prompt()
     assert "Ich suche einen Job" in llm.prompt()
-
-
-def test_build_profile_gives_a_networker_no_scores_and_no_job_ads(monkeypatch):
-    llm = fake_llm(monkeypatch, result([sugg((2, 20))], [(2, 50)]))
-    ads = [JobAd(id=2, text="Bike mechanic at BikeCo")]
-    out = asyncio.run(coach.build_profile(form(intent="networker"), None, [], ads))
-    assert out.scores == [] and out.suggestions[0].points == []
-    assert "Bike mechanic at BikeCo" not in llm.prompt()
+    assert "Profile score" in llm.prompt()
 
 
 def test_pick_matches_cleans_the_ai_answer(monkeypatch):
@@ -228,4 +188,27 @@ def test_pick_matches_cleans_the_ai_answer(monkeypatch):
 def test_pick_matches_with_nobody_else_skips_the_ai(monkeypatch):
     llm = fake_llm(monkeypatch, Matches(matches=[match(2)]))
     assert asyncio.run(coach.pick_matches(brief(1), [])) == []
+    assert llm.messages is None
+
+
+# ---------- Event picks ----------
+
+
+def event(id):
+    return EventItem(id=id, title=f"Event {id}", url=f"https://luma.com/{id}", starts_at="2030-01-05T18:00:00+00:00",
+                     categories=["AI"], about="Line one\nline two")
+
+
+def test_pick_events_keeps_known_events_once_and_at_most_5(monkeypatch):
+    picks = [EventPick(event_id=i, reason="fits") for i in ["a", "zz", "a", "b", "c", "d", "e", "f"]]
+    llm = fake_llm(monkeypatch, EventPicks.model_construct(picks=picks))
+    out = asyncio.run(coach.pick_events(brief(1, intent="job_seeker"), [event(i) for i in "abcdef"]))
+    assert [p.event_id for p in out] == ["a", "b", "c", "d", "e"]
+    assert llm.effort == "low" and llm.schema is EventPicks
+    assert "[a] Event a | 2030-01-05 | AI | Line one line two" in llm.prompt()
+
+
+def test_pick_events_with_no_events_skips_the_ai(monkeypatch):
+    llm = fake_llm(monkeypatch, EventPicks(picks=[]))
+    assert asyncio.run(coach.pick_events(brief(1), [])) == []
     assert llm.messages is None
