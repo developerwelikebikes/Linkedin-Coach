@@ -1,4 +1,4 @@
-// LinkedIn Coach frontend. No framework, no build step: GET /api/me decides which screen shows.
+// TalentRoom frontend. No framework, no build step: GET /api/me decides which screen shows.
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -147,7 +147,7 @@ const go = () => ({ scraping: showWait, thinking: showWait, asking: showCoach }[
 // ---------- 1. Join form ----------
 
 function showJoin(notice = '') {
-  const title = 'Your LinkedIn Coach';
+  const title = 'TalentRoom';
   screen('join', html`<section class="join">
     <div class="join-head">
       <p class="label sq">Before the event</p>
@@ -679,8 +679,8 @@ function downloadIcs(e) {
   const t = s => new Date(s).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const esc_ = s => String(s).replace(/[\\,;]/g, m => '\\' + m).replace(/\n/g, '\\n');
   const end = e.ends_at || new Date(Date.parse(e.starts_at) + 4 * 36e5).toISOString();
-  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//LinkedIn Coach//Events//EN', 'BEGIN:VEVENT',
-    `UID:${e.key}@linkedin-coach`, `DTSTAMP:${t(new Date())}`, `DTSTART:${t(e.starts_at)}`, `DTEND:${t(end)}`,
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//TalentRoom//Events//EN', 'BEGIN:VEVENT',
+    `UID:${e.key}@talentroom`, `DTSTAMP:${t(new Date())}`, `DTSTART:${t(e.starts_at)}`, `DTEND:${t(end)}`,
     `SUMMARY:${esc_(e.title)}`, `LOCATION:${esc_([e.venue, e.city].filter(Boolean).join(', '))}`,
     e.url ? `URL:${e.url}` : '', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
   const a = Object.assign(document.createElement('a'), {

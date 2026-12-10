@@ -1,4 +1,4 @@
-# LinkedIn Coach
+# TalentRoom
 
 FastAPI server and frontend for the hackathon demo in [SPEC.md](SPEC.md). One JSON file is the database; the Coach is OpenAI through LangChain; LinkedIn is read with Apify. Build plan and API list: [tasks/plan.md](tasks/plan.md).
 

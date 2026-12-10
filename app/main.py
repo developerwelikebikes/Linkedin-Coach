@@ -21,7 +21,7 @@ async def lifespan(app: FastAPI):
     loop_task.cancel()
 
 
-app = FastAPI(title="LinkedIn Coach", lifespan=lifespan)
+app = FastAPI(title="TalentRoom", lifespan=lifespan)
 
 # Every feature module owns one router. They are all included here once,
 # so feature work never has to touch this file.
