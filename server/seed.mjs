@@ -2,6 +2,7 @@
 // with --recruiter, a test recruiter (role hiring) with a bike-business job ad.
 // The recruiter is a made-up person with quiz answers only: we never read
 // anyone's LinkedIn profile without their own OK.
+import fs from "node:fs";
 import { tables, save, uuid, now } from "./db.mjs";
 
 function todayEndBerlin() {
@@ -87,5 +88,34 @@ if (process.argv.includes("--crowd")) {
       company: x.profile.experience[0].company, text: `${x.profile.headline}. We need: ${x.profile.skills.join(", ")}. Interest in ${x.profile.interests.join(", ")}.` });
   });
   console.log("Demo crowd ready:", people.length, "people");
+}
+// --profiles: real people who agreed to stay in the demo, from data/demo-profiles.json.
+// That file is in data/ (gitignored): their LinkedIn data never goes into the public repo.
+// Fill it with:  node server/seed.mjs --save-demo "Anna" "Ben"  (first names as on the map)
+if (process.argv.includes("--save-demo")) {
+  const names = process.argv.slice(process.argv.indexOf("--save-demo") + 1).filter((a) => !a.startsWith("--"));
+  const file = "data/demo-profiles.json";
+  const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : [];
+  for (const n of names) {
+    const p = db.participants.find((x) => x.event_id === event.id && (x.display_name ?? "").toLowerCase().startsWith(n.toLowerCase()));
+    if (!p) { console.log("Not on the map:", n); continue; }
+    const keep = { display_name: p.display_name, role: p.role, linkedin_url: p.linkedin_url, profile: p.profile, quiz: p.quiz, selfie: p.selfie ?? null };
+    const i = saved.findIndex((x) => x.display_name === p.display_name);
+    if (i >= 0) saved[i] = keep; else saved.push(keep);
+    console.log("Saved for the demo:", p.display_name);
+  }
+  fs.writeFileSync(file, JSON.stringify(saved, null, 1));
+}
+if (process.argv.includes("--profiles")) {
+  const file = "data/demo-profiles.json";
+  const people = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : [];
+  const exp = new Date(Date.parse(event.ends_at) + 24 * 3600e3).toISOString();
+  for (const x of people) {
+    if (db.participants.some((r) => r.event_id === event.id && r.display_name === x.display_name)) { console.log("Already on the map:", x.display_name); continue; }
+    const row = { id: uuid(), event_id: event.id, user_id: uuid(), ...x, consent_at: now(), selfie_at: x.selfie ? now() : undefined, expires_at: exp, created_at: now() };
+    db.participants.push(row);
+    console.log("Added demo profile:", x.display_name);
+  }
+  if (!people.length) console.log("No data/demo-profiles.json yet: run with --save-demo first.");
 }
 save();

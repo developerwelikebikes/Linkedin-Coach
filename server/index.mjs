@@ -397,6 +397,45 @@ app.get("/api/suggested-events", auth, wrap(async (req, res) => {
   res.json({ city, source: entry.source, fetched_at: entry.fetched_at, to_build: toBuild, crowd: crowd.slice(0, 6), picked, more, error });
 }));
 
+// ---------- continue on another device (like WhatsApp Web) ----------
+// The new screen (PC) asks for a one-time code and shows it as a QR. The phone that
+// already joined scans it and approves; then the PC gets the phone's device id.
+// Codes live 5 minutes in memory, work once, and need the phone owner's tap.
+const pairings = new Map(); // code -> { expires, uid, eventId }
+const PAIR_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
+const pairGc = () => { for (const [k, v] of pairings) if (v.expires < Date.now()) pairings.delete(k); };
+
+app.post("/api/pair/start", (_req, res) => {
+  pairGc();
+  if (pairings.size > 2000) return res.status(429).json({ error: "Too many open codes, try again in a minute" });
+  let code;
+  do { code = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => PAIR_ALPHABET[b % PAIR_ALPHABET.length]).join(""); }
+  while (pairings.has(code));
+  pairings.set(code, { expires: Date.now() + 5 * 60e3, uid: null, eventId: null });
+  res.json({ code, expires_in: 300 });
+});
+
+// the new screen polls this
+app.get("/api/pair/:code", (req, res) => {
+  const p = pairings.get(String(req.params.code).toUpperCase());
+  if (!p || p.expires < Date.now()) return res.json({ status: "expired" });
+  if (!p.uid) return res.json({ status: "waiting" });
+  pairings.delete(req.params.code.toUpperCase()); // hand over once
+  const event = db().events.find((e) => e.id === p.eventId);
+  res.json({ status: "done", token: p.uid, event: publicEvent(event) ?? null });
+});
+
+// the phone approves (it sends its own device id as usual)
+app.post("/api/pair/:code/approve", auth, (req, res) => {
+  const p = pairings.get(String(req.params.code).toUpperCase());
+  if (!p || p.expires < Date.now()) return res.status(410).json({ error: "This code expired. Reload the page on the other screen." });
+  if (p.uid) return res.status(409).json({ error: "This code was already used." });
+  const me = myRow(req.body?.eventId, req.uid);
+  if (!me) return res.status(403).json({ error: "Open this on the phone where you joined the event." });
+  Object.assign(p, { uid: req.uid, eventId: me.event_id });
+  res.json({ ok: true });
+});
+
 app.get("/api/config", (_req, res) => res.json({ publicUrl: process.env.PUBLIC_URL || null, claude: hasClaude(), apify: Boolean(process.env.APIFY_TOKEN) }));
 
 // ---------- static app ----------

@@ -8,6 +8,7 @@ import MapPage from "./pages/MapPage";
 import Post from "./pages/Post";
 import FollowUp from "./pages/FollowUp";
 import Events from "./pages/Events";
+import Pair from "./pages/Pair";
 
 export default function App() {
   const ev = currentEvent();
@@ -35,6 +36,7 @@ export default function App() {
           <Route path="/post" element={<Post />} />
           <Route path="/follow-up" element={<FollowUp />} />
           <Route path="/events" element={<Events />} />
+          <Route path="/pair" element={<Pair />} />
         </Routes>
       </main>
       <footer className="foot">Only your own profile, only after you agree. Everything is deleted 24 hours after the event.</footer>
