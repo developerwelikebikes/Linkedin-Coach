@@ -26,6 +26,11 @@ const fmt = v => v instanceof Raw ? v.s : Array.isArray(v) ? v.map(fmt).join('')
 const html = (parts, ...vals) => raw(parts.reduce((out, part, i) => out + fmt(vals[i - 1]) + part));
 const icon = name => html`<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const wave = n => raw(`<span class="wave" aria-hidden="true">${'<i></i>'.repeat(n)}</span>`);
+const MAX_TALK = 120; // seconds; a recording stops by itself after this
+
+// The record deck above "Tap to talk": a vinyl that spins while they talk.
+const deck = () => raw(`<div class="deck" aria-hidden="true"><span class="rec-light">Rec <b>0:00</b></span>
+  <span class="vinyl"></span><span class="arm"></span></div>`);
 const chars = s => Math.max(4, ...s.split(/\s+/).map(w => w.length)); // the longest word sets a headline's size
 const time = iso => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 const exitLinks = () => html`<p class="exit">
@@ -245,7 +250,7 @@ function showWait() {
 
 function showCoach() {
   const questions = state.me.questions, answers = [];
-  let i = 0, rec = null, holding = false;
+  let i = 0, rec = null, holding = false, tick = 0;
   const zone = () => $('#answer');
 
   const ask = () => {
@@ -281,15 +286,14 @@ function showCoach() {
   };
 
   const idle = (hint = '') => {
-    zone().innerHTML = html`
-      <button class="btn primary hold" id="hold">${icon('mic')}${wave(24)}<span>Hold to answer</span></button>
+    delete zone().dataset.rec;
+    zone().innerHTML = html`${deck()}
+      <button class="btn primary hold" id="hold" aria-pressed="false">${icon('mic')}${wave(24)}<span>Tap to talk</span></button>
       <p class="row"><button class="link" id="type">Type instead</button><span class="label" role="status">${hint}</span></p>`;
-    const hold = $('#hold');
-    hold.onpointerdown = e => { press(); try { hold.setPointerCapture(e.pointerId); } catch {} };
-    hold.onpointerup = hold.onpointercancel = release;
-    hold.onkeydown = e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press(); } };
-    hold.onkeyup = e => { if (e.key === ' ' || e.key === 'Enter') release(); };
-    hold.oncontextmenu = e => e.preventDefault(); // a long press must not open a menu
+    // One tap starts, the next tap stops: on the button or on the record itself.
+    const toggle = () => holding ? release() : press();
+    $('#hold').onclick = toggle;
+    $('.vinyl').onclick = toggle;
     $('#type').onclick = () => review('');
   };
 
@@ -311,19 +315,31 @@ function showCoach() {
     r.start();
     rec = r;
     hold.classList.add('on');
-    hold.lastChild.textContent = 'Listening. Release to stop';
-    meter(stream, $('.wave', hold));
+    hold.setAttribute('aria-pressed', 'true');
+    hold.lastChild.textContent = 'Listening. Tap to stop';
+    zone().dataset.rec = 'on';
+    const clock = $('.rec-light b'), deckEl = $('.deck');
+    state.timers.push(tick = setInterval(() => {
+      const sec = (Date.now() - t0) / 1000 | 0;
+      clock.textContent = `${sec / 60 | 0}:${String(sec % 60).padStart(2, '0')}`;
+      if (sec >= MAX_TALK) release(); // nobody has to remember to stop
+    }, 250));
+    meter(stream, $('.wave', hold), level => deckEl.style.setProperty('--lvl', level));
   };
 
   const release = () => {
     if (!holding) return;
     holding = false;
-    if (rec) { rec.stop(); rec = null; } else if ($('#hold')) idle('Hold the button while you speak');
+    clearInterval(tick);
+    if (rec) { rec.stop(); rec = null; } else if ($('#hold')) idle();
   };
 
   const transcribe = async (blob, ms) => {
-    if (ms < 600) return idle('Hold the button while you speak');
-    zone().innerHTML = html`<p class="status" id="status" role="status"></p>`;
+    if (ms < 600) return idle('Tap once, talk, then tap again to stop');
+    zone().dataset.rec = 'busy';
+    $$('.answer > :not(.deck)').forEach(el => el.remove());
+    zone().insertAdjacentHTML('beforeend', '<p class="status" id="status" role="status"></p>');
+    spinDown($('.vinyl'));
     scramble($('#status'), 'Transcribing');
     const form = new FormData(); // the real extension matters: iPhones record mp4, Chrome webm
     form.append('audio', blob, `answer.${blob.type.match(/audio\/(\w+)/)?.[1] || 'webm'}`);
@@ -369,7 +385,7 @@ function showCoach() {
 }
 
 // Live microphone level, so they can see the Coach hears them.
-function meter(stream, el) {
+function meter(stream, el, onLevel = () => {}) {
   const ctx = new AudioContext(), node = ctx.createAnalyser(), bars = [...el.children];
   const buf = new Uint8Array(node.fftSize = 256), levels = bars.map(() => 0);
   ctx.createMediaStreamSource(stream).connect(node);
@@ -382,9 +398,22 @@ function meter(stream, el) {
       levels.push(Math.max(...buf.map(v => Math.abs(v - 128))) / 128);
       levels.shift();
       bars.forEach((b, k) => b.style.height = `${Math.min(100, 14 + levels[k] * 220)}%`);
+      onLevel(Math.min(1, levels.at(-1) * 2.5).toFixed(2));
     }
     requestAnimationFrame(draw);
   })();
+}
+
+// After release the record coasts to a stop where it is, like a turntable switched off.
+function spinDown(el) {
+  const a = el?.getAnimations()[0];
+  if (!a) return;
+  const t0 = performance.now();
+  (function slow(now) {
+    const k = Math.max(0, 1 - (now - t0) / 1600);
+    a.playbackRate = k * k;
+    if (k > 0 && el.isConnected) requestAnimationFrame(slow); else a.pause();
+  })(t0);
 }
 
 // ---------- 4. Home: Profile and People map ----------
