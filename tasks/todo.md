@@ -25,13 +25,13 @@ python -m venv .venv
 **Description:** Create the Python project: `requirements.txt` (fastapi, uvicorn[standard], python-multipart, langchain-openai, openai, python-dotenv, pytest, httpx), `.env.example`, `.gitignore`, and `app/main.py` with the FastAPI app. `main.py` includes a router from every feature module, created here as empty `router = APIRouter()` stubs, so no later lane ever edits `main.py`. Its lifespan starts `cleanup.loop()` (a stub here). It serves `static/` if that folder exists, plus `GET /api/health`.
 
 **Acceptance criteria:**
-- [ ] `uvicorn app.main:app` starts and `GET /api/health` returns `{"ok": true}`
-- [ ] `join`, `people`, `profile`, `notes`, `voice` and `cleanup` each exist with an empty router that `main.py` includes
-- [ ] `.env` is git-ignored; `.env.example` lists `OPENAI_API_KEY`, `DB_PATH`, `MOCK_SCRAPE_SECONDS`, `DEV_LOGIN`
+- [x] `uvicorn app.main:app` starts and `GET /api/health` returns `{"ok": true}`
+- [x] `join`, `people`, `profile`, `notes`, `voice` and `cleanup` each exist with an empty router that `main.py` includes
+- [x] `.env` is git-ignored; `.env.example` lists `OPENAI_API_KEY`, `DB_PATH`, `MOCK_SCRAPE_SECONDS`, `DEV_LOGIN`
 
 **Verification:**
-- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_health.py -q`
-- [ ] Manual check: start the server, then `Invoke-RestMethod http://127.0.0.1:8000/api/health`
+- [x] Tests pass: `.venv\Scripts\python -m pytest tests\test_health.py -q`
+- [x] Manual check: start the server, then `Invoke-RestMethod http://127.0.0.1:8000/api/health`
 
 **Dependencies:** None
 
@@ -48,12 +48,12 @@ python -m venv .venv
 **Description:** Write every shared Pydantic model from plan.md "Contracts" into `app/models.py`, and every cross-module function as a stub that raises `NotImplementedError`: `coach.py` (4 functions), `scrapers.py` (2), `voice.py` (2), `matching.py` (1). Put list limits on the models (questions ≤ 2, matches ≤ 3, starters = 3). Write `tests/conftest.py` with a `client` fixture (FastAPI `TestClient` on a temporary `DB_PATH`) and a `fake_ai` fixture that replaces all 9 functions with fast, deterministic fakes. The fake `pick_matches` must rank Recruiters first for a Job seeker, so Task 16 can check the demo. **Every lane builds on this file set, so get it reviewed before Phase 1.**
 
 **Acceptance criteria:**
-- [ ] Every model and signature in plan.md "Contracts" exists, and all modules import without errors
-- [ ] `client` and `fake_ai` fixtures work in a sample test
-- [ ] Model limits reject a 3rd question and a 4th match
+- [x] Every model and signature in plan.md "Contracts" exists, and all modules import without errors
+- [x] `client` and `fake_ai` fixtures work in a sample test
+- [x] Model limits cut extras (a 3rd question, a 4th match) instead of failing the whole AI step
 
 **Verification:**
-- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_models.py -q`
+- [x] Tests pass: `.venv\Scripts\python -m pytest tests\test_models.py -q`
 - [ ] Manual check: you read `models.py` and agree with the contracts
 
 **Dependencies:** Task 1
@@ -68,7 +68,8 @@ python -m venv .venv
 
 **Description:** `app/db.py` is a JSON-file database at `DB_PATH` (default `data/db.json`), shaped as in plan.md "Data". It provides:
 - `init_db()`, called from the lifespan in `main.py`: creates the file with 5 empty lists if it's missing, then loads it into memory.
-- `transaction()`, a context manager: takes one global `threading.Lock`, gives you the in-memory data to change, and on exit writes the whole file to a temp file and renames it over the old one (`os.replace`). If the block raises, it reloads from disk instead, so memory and file never disagree.
+- `read()`, a context manager for looking only (nothing is written, so the 3-second map polls are cheap).
+- `transaction()`, a context manager: takes one global lock (`threading.RLock`), gives you the in-memory data to change, and on exit writes the whole file to a temp file and renames it over the old one (`os.replace`). If the block raises, it reloads from disk instead, so memory and file never disagree.
 - `next_id(data, kind)`, plus `delete_person(data, person_id)` and `delete_event(data, event_id)`, which also remove the related suggestions, matches and notes.
 - The `current_person` dependency, which reads the `token` cookie.
 - The shared read helpers lanes need, so nobody edits `db.py` later: `load_brief(data, person_id) -> PersonBrief` and `ready_briefs(data, event_id) -> list[PersonBrief]`.
@@ -76,12 +77,12 @@ python -m venv .venv
 Also wire `init_db()` on a temporary `DB_PATH` into the `client` fixture.
 
 **Acceptance criteria:**
-- [ ] `init_db()` creates the file with 5 empty lists, and data written in one run is there after a restart
-- [ ] `delete_person` removes their suggestions, matches and notes in both directions; `delete_event` removes everything in the event
-- [ ] An exception inside `transaction()` leaves both file and memory unchanged, and `current_person` returns 401 without a valid cookie
+- [x] `init_db()` creates the file with 5 empty lists, and data written in one run is there after a restart
+- [x] `delete_person` removes their suggestions, matches and notes in both directions; `delete_event` removes everything in the event
+- [x] An exception inside `transaction()` leaves both file and memory unchanged, and `current_person` returns 401 without a valid cookie
 
 **Verification:**
-- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_db.py -q`
+- [x] Tests pass: `.venv\Scripts\python -m pytest tests\test_db.py -q`
 
 **Dependencies:** Task 2
 
@@ -92,8 +93,8 @@ Also wire `init_db()` on a temporary `DB_PATH` into the `client` fixture.
 **Estimated scope:** Small
 
 ## Checkpoint 0: Foundation
-- [ ] `.venv\Scripts\python -m pytest -q` passes
-- [ ] The app boots and `/api/health` is 200
+- [x] `.venv\Scripts\python -m pytest -q` passes
+- [x] The app boots and `/api/health` is 200
 - [ ] **You have reviewed `models.py` and the stubs:** every lane depends on them
 - [ ] Commit, then start the Phase 1 lanes
 
@@ -104,7 +105,10 @@ Also wire `init_db()` on a temporary `DB_PATH` into the `client` fixture.
 Lane A: Tasks 4 → 5 · Lane B: Tasks 6 → 7 · Lane C: Task 8 · Lane D: Tasks 9 → 10 · Lane E: Task 11.
 Rules for every lane:
 - Edit only your own files and tests. Never edit `models.py`, `db.py`, `main.py` or `conftest.py`; if a contract is missing, stop and report.
-- **Never call the AI, voice or scraper inside `db.transaction()`.** Read what you need, leave the block, make the slow call, then write the result in a new `transaction()`. Otherwise one slow call blocks every other request.
+- **Never call the AI, voice or scraper inside `db.transaction()` or `db.read()`.** Read what you need, leave the block, make the slow call, then write the result in a new `transaction()`. Otherwise one slow call blocks every other request.
+- **Call other modules through the module:** `coach.ask_questions(...)`, `scrapers.scrape_linkedin(...)`, `voice.speak(...)`, `matching.recompute_matches(...)`. Never `from app.coach import ask_questions`: the test fakes replace the module attribute, so a direct import would call the real OpenAI in your tests.
+- Create people only with `db.add_person(...)`, and delete them only with `db.delete_person(...)` / `db.delete_event(...)`.
+- In tests, use the `client` fixture (temporary database + fake AI) and set cookies on the client (`client.cookies.set("token", ...)`), not per request.
 
 ## Task 4: Mock LinkedIn scraper (Lane A)
 

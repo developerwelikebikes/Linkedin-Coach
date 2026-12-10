@@ -1,0 +1,129 @@
+"""Shared test fixtures. Only Phase 0 edits this file.
+
+- `fake_ai`: replaces every OpenAI / scraper call with a fast, deterministic fake.
+  Works because the app calls them as `coach.x(...)`, `voice.x(...)`, `scrapers.x(...)`.
+- `client`: a TestClient on a fresh, temporary JSON database, with `fake_ai` on.
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import coach, scrapers, voice
+from app.models import (
+    EventItem,
+    EventPick,
+    Icebreaker,
+    JobAdPoints,
+    JobAdScore,
+    LinkedInProfile,
+    MatchOut,
+    ProfileResult,
+    SuggestionOut,
+    Summary,
+)
+
+FAKE_QUESTIONS = ["What kind of job are you looking for?", "What are you most proud of at work?"]
+
+
+async def fake_ask_questions(form, profile):
+    return list(FAKE_QUESTIONS)
+
+
+async def fake_build_profile(form, profile, answers, job_ads):
+    summary = Summary(
+        headline=profile.headline if profile else form.name,
+        company=profile.current_company if profile else "",
+        about=profile.about if profile else "",
+        interests=["bikes", "tech", "people"],
+        looking_for=answers[0] if answers else "",
+    )
+    suggestions = [
+        SuggestionOut(
+            field="headline",
+            text=f"{form.name} | sharper headline",
+            points=[JobAdPoints(job_ad_id=j.id, points=15) for j in job_ads],
+        ),
+        SuggestionOut(
+            field="skills",
+            text="Customer service",
+            points=[JobAdPoints(job_ad_id=j.id, points=10) for j in job_ads],
+        ),
+    ]
+    scores = [JobAdScore(job_ad_id=j.id, before=50) for j in job_ads] if form.intent == "job_seeker" else []
+    return ProfileResult(summary=summary, suggestions=suggestions, scores=scores)
+
+
+async def fake_pick_matches(me, others):
+    """Recruiters first for a Job seeker (so the demo's Anna comes out #1), then by id."""
+
+    def order(o):
+        recruiter_first = me.intent == "job_seeker" and o.intent == "recruiter"
+        return (0 if recruiter_first else 1, o.id)
+
+    return [
+        MatchOut(
+            person_id=o.id,
+            reason=f"Fake reason for {o.name}",
+            icebreaker=Icebreaker(
+                common="You both like bikes",
+                starters=["Hi!", "What brings you here?", "How do you know the host?"],
+                note_draft=f"Hi {o.name}, great to meet you!",
+            ),
+        )
+        for o in sorted((o for o in others if o.id != me.id), key=order)[:3]
+    ]
+
+
+async def fake_pick_events(me, events):
+    return [EventPick(event_id=e.id, reason="Fake reason") for e in events[:2]]
+
+
+async def fake_scrape_linkedin(url):
+    if "linkedin.com/in/" not in url:
+        return None
+    return LinkedInProfile(full_name="Hans Test", headline="Mechanic", current_company="Radhaus", location="Munich")
+
+
+async def fake_fetch_events(city, days=30):
+    return [
+        EventItem(id="e1", title="Bike Tech Meetup", url="https://example.com/e1", starts_at="2030-01-05", city=city, categories=["tech"]),
+        EventItem(id="e2", title="Career Fair", url="https://example.com/e2", starts_at="2030-01-10", city=city, categories=["jobs"]),
+    ]
+
+
+async def fake_transcribe(audio, filename):
+    return "fake transcript"
+
+
+async def fake_speak(text):
+    return b"fake-mp3"
+
+
+@pytest.fixture
+def fake_ai(monkeypatch):
+    monkeypatch.setattr(coach, "ask_questions", fake_ask_questions)
+    monkeypatch.setattr(coach, "build_profile", fake_build_profile)
+    monkeypatch.setattr(coach, "pick_matches", fake_pick_matches)
+    monkeypatch.setattr(coach, "pick_events", fake_pick_events)
+    monkeypatch.setattr(scrapers, "scrape_linkedin", fake_scrape_linkedin)
+    monkeypatch.setattr(scrapers, "fetch_events", fake_fetch_events)
+    monkeypatch.setattr(voice, "transcribe", fake_transcribe)
+    monkeypatch.setattr(voice, "speak", fake_speak)
+
+
+@pytest.fixture
+def db_path(tmp_path, monkeypatch):
+    path = tmp_path / "db.json"
+    monkeypatch.setenv("DB_PATH", str(path))
+    from app import db
+
+    db.init_db()
+    return path
+
+
+@pytest.fixture
+def client(db_path, fake_ai):
+    from app.main import app
+
+    with TestClient(app) as c:  # runs the lifespan: init_db on the temp file, cleanup loop
+        yield c

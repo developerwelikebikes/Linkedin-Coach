@@ -1,0 +1,12 @@
+from app.main import app
+
+
+def test_health(client):
+    assert client.get("/api/health").json() == {"ok": True}
+
+
+def test_every_feature_router_is_included():
+    from app import cleanup, join, notes, people, profile, voice
+
+    included = [r for r in app.router.routes if type(r).__name__ == "_IncludedRouter"]
+    assert len(included) == len((join, people, profile, notes, voice, cleanup))

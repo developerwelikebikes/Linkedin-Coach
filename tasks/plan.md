@@ -39,7 +39,9 @@ seed_data.json, scripts/seed.py, scripts/reset.py, scripts/smoke_ai.py    (T9, T
 tests/conftest.py + one test file per task
 ```
 
-## Contracts (written in Task 2, shared by every lane)
+## Contracts (built in Phase 0, shared by every lane)
+
+The source of truth is now the code: `app/models.py`, `app/db.py` and the stubs. Summary below.
 
 ```python
 # models.py: enums
@@ -57,11 +59,15 @@ SuggestionOut(field: Literal["headline","about","skills","experience"], text,
               points: list[JobAdPoints(job_ad_id, points)])
 ProfileResult(summary: Summary, suggestions: list[SuggestionOut],
               scores: list[JobAdScore(job_ad_id, before)])          # scores empty unless Job seeker
-PersonBrief(id, name, intent, background, summary: Summary, job_ad, scores)
-Icebreaker(common: str, starters: list[str], note_draft: str)
+PersonBrief(id, name, intent, background, summary: Summary | None, job_ad, scores, is_sample)
+Icebreaker(common: str, starters: list[str], note_draft: str)      # starters cut to 3, note cut to 500 chars
 MatchOut(person_id: int, reason: str, icebreaker: Icebreaker)
-EventItem(id, title, url, starts_at, city, categories: list[str])
-EventPick(event_id, reason)
+EventItem(id: str, title, url, starts_at, city, categories: list[str])
+EventPick(event_id: str, reason)
+# Wrappers for structured output (a top-level schema must be an object):
+Questions(questions)  Matches(matches)  EventPicks(picks)         # lists cut to 2 / 3 / 5
+# AI output models have no defaults (OpenAI structured output wants every field required).
+# Limits cut extras instead of rejecting, so one long AI answer never fails a step.
 
 # coach.py
 async def ask_questions(form, profile: LinkedInProfile | None) -> list[str]            # ≤ 2
@@ -78,8 +84,21 @@ async def transcribe(audio: bytes, filename: str) -> str
 async def speak(text: str) -> bytes        # mp3
 
 # matching.py
-async def recompute_matches(event_id: int) -> None
+async def recompute_matches(event_id: int) -> None        # no-op until Task 14
+
+# db.py
+with db.transaction() as data: ...    # change data; file written at the end; rolled back on error
+with db.read() as data: ...           # look only; nothing written (use for polling endpoints)
+db.add_person(data, event_id=, name=, intent=, ...) -> dict    # the one place a person record is shaped
+db.person(data, id)  db.event(data, id)  db.next_id(data, kind)  db.now_iso()
+db.delete_person(data, id)  db.delete_event(data, id)          # also remove what points at them
+db.load_brief(data, id) -> PersonBrief   db.ready_briefs(data, event_id) -> list[PersonBrief]
+Depends(db.current_person) -> dict                              # a copy of my record, or 401
 ```
+
+**Two rules every lane must follow:**
+- Call other modules through the module: `coach.ask_questions(...)`, `scrapers.scrape_linkedin(...)`, `voice.speak(...)`. Never `from app.coach import ask_questions`: the test fakes replace the module attribute, and a direct import would call the real OpenAI in tests.
+- No `await` inside `db.transaction()` or `db.read()`.
 
 ## API
 
@@ -120,9 +139,9 @@ async def recompute_matches(event_id: int) -> None
 ## Task list
 
 ### Phase 0: Foundation (one agent, in order)
-- [ ] Task 1: Project skeleton; the app boots
-- [ ] Task 2: Contracts: shared models, stubs and test fakes
-- [ ] Task 3: JSON store and the current-person cookie
+- [x] Task 1: Project skeleton; the app boots
+- [x] Task 2: Contracts: shared models, stubs and test fakes
+- [x] Task 3: JSON store and the current-person cookie
 
 **Checkpoint 0:** app boots, `/api/health` is 200, `pytest` passes, contracts reviewed by you.
 
