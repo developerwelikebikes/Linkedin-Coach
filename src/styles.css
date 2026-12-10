@@ -177,3 +177,8 @@ details summary::-webkit-details-marker { color: var(--muted); }
 .btn.connect:hover { background: #004182; }
 .btn.connect .in { background: #fff; color: #0a66c2; font-weight: 800; font-size: .8em; border-radius: 3px; padding: 0 4px; line-height: 1.35; }
 .connect-hint { flex-basis: 100%; margin: 4px 0 0; }
+
+/* pitch video on the start page */
+.pitchvideo { margin: 16px 0 6px; }
+.pitchvideo video { width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; background: #000; display: block; box-shadow: 0 4px 18px rgba(0,0,0,.12); }
+.pitchvideo figcaption { text-align: center; margin-top: 6px; }
