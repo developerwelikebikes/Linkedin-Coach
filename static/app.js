@@ -104,18 +104,55 @@
 
   function renderJoin() {
     clearTimers();
+    const lang = Voice.getLang();
     app.innerHTML = `
       <div class="page">
         ${brand()}
         <h1>Meet the right people here.</h1>
         <p class="lead">Tell the coach who you are and what you want. It sharpens your profile and shows you who to talk to at this event.</p>
+
+        <section class="card voice-intro" id="voice-intro" aria-labelledby="vi-title">
+          <div class="vi-head">
+            <h2 id="vi-title">Just say it</h2>
+            <div class="lang-toggle" role="group" aria-label="Language you speak">
+              ${Object.entries(Voice.LANGS).map(([k, v]) => `<button type="button" data-lang="${k}" aria-pressed="${k === lang}">${v}</button>`).join("")}
+            </div>
+          </div>
+          <p class="vi-sub">Tap the mic and tell the coach your name, who you are and what you want today. It fills in the form for you.</p>
+
+          <div class="mic-wrap">
+            <button class="mic" id="intro-mic" type="button" aria-label="Tap to talk to the coach">🎤</button>
+            <div class="mic-label" id="intro-label">Tap to talk</div>
+          </div>
+
+          <div class="vi-transcript" id="intro-transcript" aria-live="polite">
+            <span class="vi-example" id="intro-example">${lang === "de-DE"
+              ? "Zum Beispiel: „Ich bin Hans. Ich arbeite in der Fahrradbranche und suche einen neuen Job.“"
+              : "For example: “I'm Hans. I work in the bike business and I'm looking for a new job.”"}</span>
+          </div>
+
+          <div class="vi-type" id="intro-type-box" hidden>
+            <label class="sr-only" for="intro-text">Tell the coach who you are</label>
+            <textarea class="input" id="intro-text" maxlength="1500" placeholder="I'm Hans. I work in the bike business and I'm looking for a new job."></textarea>
+            <button class="btn small" id="intro-fill" type="button">Fill in the form</button>
+          </div>
+
+          <div class="vi-foot">
+            <button class="link" id="intro-type" type="button">Type it instead</button>
+            <button class="link" id="intro-again" type="button" hidden>Try again</button>
+          </div>
+          <div class="vi-result" id="intro-result" role="status" hidden></div>
+        </section>
+
+        <div class="divider"><span id="divider-text">or fill it in yourself</span></div>
+
         <form id="join" class="card" novalidate>
-          <label class="field">
+          <label class="field" data-f="name">
             <span class="label">Your name</span>
             <input class="input" name="name" autocomplete="name" required maxlength="80" placeholder="e.g. Hans Luna">
           </label>
 
-          <fieldset class="field" style="border:0;padding:0;margin:0 0 18px">
+          <fieldset class="field" data-f="background" style="border:0;padding:0;margin:0 0 18px">
             <legend class="label">Who you are <span class="hint">(tick any, or none)</span></legend>
             <div class="chips">
               ${Object.entries(BACKGROUNDS).map(([k, v]) => `
@@ -123,7 +160,7 @@
             </div>
           </fieldset>
 
-          <fieldset class="field" style="border:0;padding:0;margin:0 0 18px">
+          <fieldset class="field" data-f="intent" style="border:0;padding:0;margin:0 0 18px">
             <legend class="label">What you want</legend>
             <div class="intents">
               ${Object.entries(INTENTS).map(([k, v]) => `
@@ -134,8 +171,8 @@
             </div>
           </fieldset>
 
-          <label class="field" id="jobad-field" hidden>
-            <span class="label">Your job ad <span class="hint">(paste the text)</span></span>
+          <label class="field" id="jobad-field" data-f="job_ad" hidden>
+            <span class="label">Your job ad <span class="hint">(paste the full text if you have it)</span></span>
             <textarea class="input" name="job_ad" maxlength="4000" placeholder="Bike mechanic at BikeCo. You repair and service e-bikes…"></textarea>
           </label>
 
@@ -156,10 +193,13 @@
 
     const form = $("#join");
     const jobField = $("#jobad-field");
-    form.addEventListener("change", () => {
+    const syncJobField = () => {
       const intent = (form.querySelector("input[name=intent]:checked") || {}).value;
       jobField.hidden = intent !== "recruiter";
-    });
+    };
+    form.addEventListener("change", syncJobField);
+
+    setupIntroVoice(form, syncJobField);
 
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault();
@@ -172,7 +212,7 @@
       const linkedin_url = (fd.get("linkedin_url") || "").trim();
       if (!name) return (err.textContent = "Please add your name.");
       if (!intent) return (err.textContent = "Please pick what you want.");
-      if (intent === "recruiter" && !job_ad) return (err.textContent = "Please paste your job ad.");
+      if (intent === "recruiter" && !job_ad) return (err.textContent = "Please add your job ad.");
       if (linkedin_url && !/^https?:\/\/([a-z]+\.)?linkedin\.com\/in\//i.test(linkedin_url))
         return (err.textContent = "That doesn't look like a LinkedIn profile link (linkedin.com/in/…).");
       if (!fd.get("consent")) return (err.textContent = "Please tick the box to join.");
@@ -198,6 +238,174 @@
         btn.textContent = "Join the event";
       }
     });
+  }
+
+  // The voice card on the Join page: talk (or type) → Claude reads it → the form fills in.
+  // It never ticks the consent box and never joins by itself: the person checks and confirms.
+  function setupIntroVoice(form, syncJobField) {
+    const mic = $("#intro-mic");
+    const label = $("#intro-label");
+    const box = $("#intro-transcript");
+    const result = $("#intro-result");
+    const typeBox = $("#intro-type-box");
+    const again = $("#intro-again");
+    let ctl = null;
+    let listening = false;
+    let pressedAt = 0;
+    let heard = "";
+
+    $$(".lang-toggle button").forEach((b) => {
+      b.onclick = () => {
+        Voice.setLang(b.dataset.lang);
+        $$(".lang-toggle button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+        const ex = $("#intro-example");
+        if (ex) ex.textContent = b.dataset.lang === "de-DE"
+          ? "Zum Beispiel: „Ich bin Hans. Ich arbeite in der Fahrradbranche und suche einen neuen Job.“"
+          : "For example: “I'm Hans. I work in the bike business and I'm looking for a new job.”";
+      };
+    });
+
+    const setIdle = (text = "Tap to talk") => {
+      listening = false;
+      mic.classList.remove("rec");
+      mic.disabled = false;
+      mic.setAttribute("aria-label", "Tap to talk to the coach");
+      label.textContent = text;
+    };
+
+    async function start() {
+      result.hidden = true;
+      heard = "";
+      box.innerHTML = `<span class="vi-live">Listening…</span>`;
+      listening = true;
+      mic.classList.add("rec");
+      mic.setAttribute("aria-label", "Listening. Tap to stop");
+      label.textContent = "Listening… tap to stop";
+      ctl = await Voice.listen({
+        transcribe: api.transcribe,
+        onText: (t) => {
+          heard = t;
+          box.innerHTML = `<span class="vi-live">${esc(t)}</span>`;
+        },
+        onEnd: (t) => {
+          setIdle();
+          heard = (t || heard).trim();
+          if (!heard) return showResult("I didn't hear anything. Tap the mic and try again.", true);
+          box.innerHTML = `<span class="vi-said">“${esc(heard)}”</span>`;
+          understand(heard);
+        },
+        onError: (code) => {
+          setIdle();
+          box.innerHTML = "";
+          showResult(Voice.errorMessage(code), true);
+          if (code === "unsupported" || code === "not-allowed" || code === "service-not-allowed") openTyping();
+        },
+      });
+    }
+
+    function stop() {
+      if (ctl) ctl.stop();
+      label.textContent = "One moment…";
+    }
+
+    mic.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (listening) return stop();
+      pressedAt = Date.now();
+      start();
+    });
+    const release = () => listening && Date.now() - pressedAt > 600 && stop(); // hold-to-talk also works
+    mic.addEventListener("pointerup", release);
+    mic.addEventListener("pointerleave", release);
+    mic.addEventListener("keydown", (e) => {
+      if (e.key === " " || e.key === "Enter") {
+        e.preventDefault();
+        listening ? stop() : start();
+      }
+    });
+
+    function openTyping() {
+      typeBox.hidden = false;
+      $("#intro-type").hidden = true;
+      $("#intro-text").focus();
+    }
+    $("#intro-type").onclick = openTyping;
+    $("#intro-fill").onclick = () => {
+      const t = $("#intro-text").value.trim();
+      if (!t) return showResult("Write a sentence about yourself first.", true);
+      understand(t);
+    };
+    again.onclick = () => start();
+
+    function showResult(html, isError) {
+      result.hidden = false;
+      result.className = "vi-result" + (isError ? " bad" : "");
+      result.innerHTML = html;
+    }
+
+    async function understand(text) {
+      mic.disabled = true;
+      label.textContent = "The coach is reading what you said…";
+      result.hidden = true;
+      let f;
+      try {
+        f = await api.parseIntro(text);
+      } catch (e) {
+        f = Voice.parseIntroLocal(text);
+      }
+      setIdle("Tap to talk again");
+      again.hidden = false;
+      const filled = fillForm(form, f || {});
+      syncJobField();
+      if (!filled.length) {
+        return showResult("I couldn't catch your name or what you want. Try again, or fill in the form below.", true);
+      }
+      const missing = [];
+      if (!filled.includes("your name")) missing.push("your name");
+      if (!filled.includes("what you want")) missing.push("what you want");
+      $("#divider-text").textContent = "check and finish";
+      showResult(
+        `<b>✓ Filled in ${esc(filled.join(", "))}.</b> ` +
+          (missing.length ? `Please add ${esc(missing.join(" and "))} below. ` : "") +
+          `Check the form, add your LinkedIn link if you like, and tick the box to join.`
+      );
+      setTimeout(() => form.scrollIntoView({ behavior: "smooth", block: "start" }), 400);
+    }
+  }
+
+  // Put Claude's answer into the form. Returns what was filled, in plain words.
+  function fillForm(form, f) {
+    const filled = [];
+    const flash = (key) => {
+      const el = form.querySelector(`[data-f="${key}"]`);
+      if (!el) return;
+      el.classList.remove("filled");
+      void el.offsetWidth; // restart the animation
+      el.classList.add("filled");
+    };
+    if (f.name && typeof f.name === "string") {
+      form.elements.name.value = f.name.slice(0, 80);
+      flash("name");
+      filled.push("your name");
+    }
+    if (f.intent && INTENTS[f.intent]) {
+      const r = form.querySelector(`input[name=intent][value="${f.intent}"]`);
+      if (r) r.checked = true;
+      flash("intent");
+      filled.push("what you want");
+    }
+    const bg = Array.isArray(f.background) ? f.background.filter((b) => BACKGROUNDS[b]) : [];
+    if (bg.length) {
+      $$("input[name=background]", form).forEach((c) => (c.checked = bg.includes(c.value)));
+      flash("background");
+      filled.push("who you are");
+    }
+    if (f.intent === "recruiter" && f.job_ad && !form.elements.job_ad.value.trim()) {
+      form.elements.job_ad.value = String(f.job_ad).slice(0, 4000);
+      flash("job_ad");
+      filled.push("your job ad");
+    }
+    return filled;
   }
 
   // ---------- 2. Coach (status + voice questions) ----------
@@ -268,8 +476,9 @@
           <div id="voice-area" ${c.typing ? "hidden" : ""}>
             <div class="mic-wrap">
               <button class="mic" id="mic" type="button" aria-label="Hold to answer by voice">🎤</button>
-              <div class="mic-label" id="mic-label">Hold to talk, or tap to start and stop</div>
+              <div class="mic-label" id="mic-label">Tap to talk</div>
             </div>
+            <p class="vi-transcript" id="live-answer" aria-live="polite" hidden></p>
           </div>
 
           <label class="field" id="answer-field" ${c.typing ? "" : "hidden"}>
@@ -304,102 +513,89 @@
   function speak(text, i) {
     const url = api.questionAudioUrl(i);
     if (url) {
-      const audio = new Audio(url);
-      audio.play().catch(() => {});
+      new Audio(url).play().catch(() => Voice.speak(text));
       return;
     }
-    if ("speechSynthesis" in window) {
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = "en-US";
-      speechSynthesis.speak(u);
-    }
+    Voice.speak(text);
   }
 
-  function pickMime() {
-    if (!window.MediaRecorder) return null;
-    for (const m of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"]) {
-      if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) return m;
-    }
-    return "";
-  }
-
+  // Coach questions: tap (or hold) the mic, words appear live, then check and send.
   function setupMic() {
     const mic = $("#mic");
     const label = $("#mic-label");
     const err = $("#q-error");
-    let rec = null;
-    let chunks = [];
-    let stream = null;
+    const live = $("#live-answer");
+    let ctl = null;
+    let listening = false;
     let pressedAt = 0;
+    let heard = "";
+
+    const idle = () => {
+      listening = false;
+      mic.classList.remove("rec");
+      mic.setAttribute("aria-label", "Tap to answer by voice");
+    };
 
     async function start() {
       err.textContent = "";
-      const mime = pickMime();
-      if (mime === null || !navigator.mediaDevices) {
-        err.textContent = "Voice isn't available in this browser. Please type your answer.";
-        state.coach.typing = true;
-        return renderQuestion();
-      }
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      } catch (_) {
-        err.textContent = "No microphone access. You can type your answer instead.";
-        return;
-      }
-      chunks = [];
-      rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-      rec.onstop = onStop;
-      rec.start();
-      if ("speechSynthesis" in window) speechSynthesis.cancel();
+      heard = "";
+      listening = true;
       mic.classList.add("rec");
-      mic.setAttribute("aria-label", "Recording. Release or tap to stop");
-      label.textContent = "Listening… release or tap to stop";
+      mic.setAttribute("aria-label", "Listening. Tap to stop");
+      label.textContent = "Listening… tap to stop";
+      live.hidden = false;
+      live.textContent = "…";
+      ctl = await Voice.listen({
+        transcribe: api.transcribe,
+        onText: (t) => {
+          heard = t;
+          live.textContent = t;
+        },
+        onEnd: (t) => {
+          idle();
+          const text = (t || heard).trim();
+          if (!text) {
+            live.hidden = true;
+            label.textContent = "Tap to talk";
+            err.textContent = Voice.errorMessage("no-speech");
+            return;
+          }
+          state.coach.typing = true;
+          renderQuestion();
+          $("#answer").value = text;
+          $("#answer").focus();
+        },
+        onError: (code) => {
+          idle();
+          live.hidden = true;
+          label.textContent = "Tap to talk";
+          err.textContent = Voice.errorMessage(code);
+          if (code === "unsupported") {
+            state.coach.typing = true;
+            renderQuestion();
+          }
+        },
+      });
     }
 
     function stop() {
-      if (rec && rec.state === "recording") rec.stop();
-      if (stream) stream.getTracks().forEach((t) => t.stop());
-      mic.classList.remove("rec");
-    }
-
-    async function onStop() {
-      const type = rec.mimeType || "audio/webm";
-      const blob = new Blob(chunks, { type });
-      const ext = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
-      rec = null;
-      label.textContent = "Turning your voice into text…";
-      mic.disabled = true;
-      try {
-        const { text } = await api.transcribe(blob, `answer.${ext}`);
-        state.coach.typing = true;
-        renderQuestion();
-        $("#answer").value = text || "";
-        $("#answer").focus();
-      } catch (e) {
-        mic.disabled = false;
-        label.textContent = "Hold to talk, or tap to start and stop";
-        err.textContent = "Couldn't understand the recording. Try again, or type instead.";
-      }
+      if (ctl) ctl.stop();
+      label.textContent = "One moment…";
     }
 
     mic.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      if (rec && rec.state === "recording") return stop(); // tap-to-stop
+      if (listening) return stop();
       pressedAt = Date.now();
       start();
     });
-    const release = () => {
-      if (rec && rec.state === "recording" && Date.now() - pressedAt > 450) stop(); // hold-to-talk
-    };
+    const release = () => listening && Date.now() - pressedAt > 600 && stop();
     mic.addEventListener("pointerup", release);
     mic.addEventListener("pointerleave", release);
     mic.addEventListener("keydown", (e) => {
       if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
-        if (rec && rec.state === "recording") stop();
-        else start();
+        listening ? stop() : start();
       }
     });
   }

@@ -48,7 +48,19 @@
     join: (form) => http("POST", `/api/events/${EVENT_ID}/join`, form),
     me: () => http("GET", "/api/me"),
     answers: (answers) => http("POST", "/api/me/answers", { answers }),
-    questionAudioUrl: (i) => `/api/me/questions/${i}/audio`,
+    // Claude has no text-to-speech, so questions are read by the browser's voice.
+    // Return `/api/me/questions/${i}/audio` here if the backend ever serves mp3s.
+    questionAudioUrl: () => null,
+    // What someone said on the Join page → form fields. The backend asks Claude.
+    // Until that endpoint exists (404/405/501) the browser's keyword rules fill in.
+    parseIntro: async (text) => {
+      try {
+        return await http("POST", "/api/intro/parse", { text });
+      } catch (e) {
+        if ([404, 405, 501].includes(e.status)) return window.Voice.parseIntroLocal(text);
+        throw e;
+      }
+    },
     transcribe: (blob, filename) => {
       const fd = new FormData();
       fd.append("file", blob, filename);

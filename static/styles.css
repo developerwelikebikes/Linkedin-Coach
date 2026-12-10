@@ -148,6 +148,38 @@ textarea.input { min-height: 96px; resize: vertical; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 14px rgba(217,58,43,.15); } }
 .mic-label { color: var(--muted); font-size: 14px; }
 
+/* ---------- voice on the Join page ---------- */
+
+.voice-intro { margin-bottom: 8px; text-align: center; }
+.vi-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
+.vi-head h2 { margin: 0; font-size: 22px; }
+.vi-sub { color: var(--muted); margin: 6px 0 4px; text-align: left; }
+.lang-toggle { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; }
+.lang-toggle button { border: 0; background: #fff; padding: 5px 12px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.lang-toggle button[aria-pressed="true"] { background: var(--brand); color: var(--brand-ink); }
+.voice-intro .mic { width: 112px; height: 112px; font-size: 44px; }
+.voice-intro .mic:disabled { opacity: .6; }
+.vi-transcript {
+  min-height: 56px; margin: 4px 0 10px; padding: 12px 14px;
+  background: var(--bg); border-radius: 12px; text-align: left; font-size: 16px;
+}
+.vi-example { color: var(--muted); font-style: italic; font-size: 15px; }
+.vi-live { color: var(--ink); }
+.vi-live::after { content: "▍"; animation: blink 1s steps(1) infinite; margin-left: 2px; color: var(--brand); }
+@keyframes blink { 50% { opacity: 0; } }
+.vi-said { font-weight: 600; }
+.vi-type { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; margin-bottom: 10px; }
+.vi-type textarea { min-height: 80px; }
+.vi-foot { display: flex; justify-content: center; gap: 18px; }
+.vi-result { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: #eaf6ef; color: #0f5132; text-align: left; font-size: 14px; }
+.vi-result.bad { background: #fdf2f1; color: #8a1c12; }
+
+.divider { display: flex; align-items: center; gap: 12px; margin: 18px 4px 14px; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .05em; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+.field.filled, fieldset.filled { animation: filled 1.6s ease-out; border-radius: 12px; }
+@keyframes filled { 0%, 40% { box-shadow: 0 0 0 4px rgba(25,135,84,.35); background: rgba(25,135,84,.06); } 100% { box-shadow: 0 0 0 4px rgba(25,135,84,0); } }
+
 /* ---------- home ---------- */
 
 .topbar {

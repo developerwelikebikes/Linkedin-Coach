@@ -331,7 +331,12 @@ window.createMockApi = function (EVENT_ID, ApiError) {
       return { status: "thinking" };
     },
 
-    questionAudioUrl: () => null, // mock: the screen falls back to the browser's speech
+    questionAudioUrl: () => null, // the browser's voice reads the questions
+
+    async parseIntro(text) {
+      await wait(600); // about as long as a quick Claude call
+      return window.Voice.parseIntroLocal(text);
+    },
 
     async transcribe() {
       await wait(900);

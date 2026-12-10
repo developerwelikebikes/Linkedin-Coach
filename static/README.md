@@ -7,6 +7,7 @@ Plain HTML, CSS and JavaScript. No build step. FastAPI serves this folder (plan.
 | `index.html` | the single page |
 | `app.js` | all screens: Join form → Coach (voice) → Home (Profile + People map) → Person card |
 | `api.js` | the only place that calls the backend; switches between real and mock |
+| `voice.js` | listening and speaking with the browser's own speech (no AI audio API), plus a keyword fallback for the Join page |
 | `mock.js` | a fake backend in the browser, same responses as the real API |
 | `styles.css` | base styles, phone first, two columns from 960px |
 
@@ -21,6 +22,29 @@ Open `http://localhost:5173/?reset=1`.
 - **Mock is on by default.** `?mock=0` uses the real backend, `?mock=1` goes back to mock. The choice is remembered.
 - `?reset=1` resets the mock data.
 - `?as=anna` acts as Anna in that tab (like `/api/dev/login/{token}`). Join as Hans in one tab, open `?as=anna` in another, send a note and watch "New note from Hans" appear.
+
+## Voice (we use the Anthropic API)
+
+Claude has no speech-to-text or text-to-speech, so voice runs **in the browser**:
+
+- **Listening:** the browser's speech recognition (Chrome, Edge, Safari). Words appear live while the person talks. EN/DE toggle on the Join page; the choice is remembered. Note: Chrome sends the audio to Google's speech service, so mention it in the privacy text.
+- **Speaking:** the browser's built-in voice reads the coach's questions. No `/api/me/questions/{i}/audio` needed.
+- **Fallback:** in a browser without speech recognition (Firefox), it records audio and sends it to `POST /api/voice/transcribe`, **only if the backend offers it**. Otherwise people type.
+
+### Join page: say it, and the form fills in
+The person taps the mic and says something like *"I'm Hans. I work in the bike business and I'm looking for a new job."* The frontend sends the text to Claude through the backend, then fills in name, intent, background and (for recruiters) the job ad. **It never ticks the consent box and never joins by itself**: the person checks the form and taps "Join the event".
+
+**New endpoint for the backend: `POST /api/intro/parse`** (no cookie needed)
+Body: `{ "text": "I'm Hans. I work in the bike business and I'm looking for a new job." }`
+Returns:
+```json
+{ "name": "Hans", "intent": "job_seeker", "background": [], "job_ad": null }
+```
+- `intent`: one of `recruiter | job_seeker | partner_seeker | networker`, or `null` if unclear.
+- `background`: any of `b2b | b2c | new_in_germany | student`.
+- `job_ad`: only for recruiters, the job as they described it, else `null`.
+- One Claude call with structured output (tool use / JSON schema). Use a fast model; it should answer in about a second.
+- Until this endpoint exists (404), the frontend uses simple keyword rules in `voice.js`, which work for the demo sentences.
 
 ## Response shapes the frontend expects
 
@@ -40,8 +64,7 @@ The frontend polls this every 1.2 s until `status` is `asking` or `ready`.
 ### `POST /api/me/answers`
 Body: `{ "answers": ["…", "…"] }` → `{ "status": "thinking" }`
 
-### `GET /api/me/questions/{i}/audio` → mp3
-### `POST /api/voice/transcribe`
+### `POST /api/voice/transcribe` (optional fallback, see Voice)
 Multipart field **`file`** (`answer.webm`, or `answer.m4a` on iPhone) → `{ "text": "…" }`
 
 ### `GET /api/me/profile`
@@ -92,5 +115,4 @@ Body: `{ "text": "…" }` (1–500 characters) → 201 with the note.
 Used by "Start over" and "Leave event". Then the Join form shows again.
 
 ## Not done yet
-- Voice was only tested with "Type instead". The 🎤 needs a real microphone, on HTTPS or localhost.
-- No sound file comes from the mock, so it reads questions with the browser's own voice.
+- Voice was only tested with "Type it instead" / "Type instead". The 🎤 needs a real microphone and a real browser, on HTTPS or localhost. Test it on a phone once the app is deployed.
