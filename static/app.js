@@ -104,13 +104,15 @@ async function copy(text, btn) {
 const audio = new Audio();
 const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 let stream = null; // the microphone, kept open between the two questions
+let rtc = null; // the live-transcription connection, while on the Coach screen
 
 function screen(name, content) {
   state.timers.forEach(clearInterval);
   state.timers = [];
   audio.pause();
-  audio.onplaying = audio.onpause = audio.onended = null;
+  audio.onplaying = audio.onpause = audio.onended = audio.onerror = null;
   if (name !== 'coach' && stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  if (name !== 'coach' && rtc) { rtc.close(); rtc = null; }
   document.body.dataset.screen = name;
   nav.hidden = name !== 'home';
   app.innerHTML = content;
@@ -248,47 +250,146 @@ function showWait() {
 
 // ---------- 3. Coach: questions aloud, answers by voice ----------
 
+// The Coach's questions as one spoken conversation (Task 21). One tap on Start: hello, each question
+// with a live transcript, goodbye. The words come from OpenAI while the person speaks. When the live
+// connection fails, each question falls back to tap-to-talk or typing.
 function showCoach() {
-  const questions = state.me.questions, answers = [];
-  let i = 0, rec = null, holding = false, tick = 0;
+  const questions = state.me.questions, answers = [], clips = {};
+  let i = 0, rec = null, holding = false, tick = 0, live = null, lines = null;
   const zone = () => $('#answer');
+  // Each clip is fetched once, ahead of time, so the Coach never pauses between lines.
+  const clip = url => clips[url] ??= fetch(url).then(r => r.ok ? r.blob() : Promise.reject())
+    .then(b => URL.createObjectURL(b), () => url);
+  const prefetch = () => ['intro', ...questions.map((_, n) => `questions/${n}`), 'outro'].forEach(p => clip(`/api/me/${p}/audio`));
 
-  const ask = () => {
+  // One line from the Coach: big words that light up at the pace of the voice. Resolves when the voice ends.
+  const stage = (label, text, src) => new Promise(async done => {
     screen('coach', html`<section class="coach">
       <div class="coach-top">
-        <p class="label sq">Question ${i + 1} of ${questions.length}</p>
+        <p class="label sq">${label}</p>
         <button class="listen" id="listen" aria-pressed="false">${wave(7)}<span>Listen</span></button>
       </div>
       <div class="coach-q">
-        <h1 class="display question">${questions[i].split(/\s+/).map(w => html`<span class="w">${w}</span> `)}</h1>
+        <h1 class="display question">${text.split(/\s+/).map(w => html`<span class="w">${w}</span> `)}</h1>
         <p class="label by">The Coach</p>
       </div>
       <div class="answer" id="answer"></div>
       ${exitLinks()}</section>`);
-
-    // The words light up at the pace of the voice.
     const words = $$('.w'), listen = $('#listen');
     const reveal = step => words.forEach((w, n) => setTimeout(() => w.classList.add('on'), n * step));
-    const playing = on => { listen.setAttribute('aria-pressed', on); listen.lastChild.textContent = on ? 'Playing' : 'Listen'; };
+    const playing = on => {
+      listen.setAttribute('aria-pressed', on);
+      listen.lastChild.textContent = on ? 'Playing' : 'Listen';
+      if (live) live.track.enabled = !on && live.listening; // the microphone must not hear the Coach
+    };
     audio.onplaying = () => playing(true);
-    audio.onpause = audio.onended = () => playing(false);
-    audio.src = `/api/me/questions/${i}/audio`;
-    audio.play().then(
-      () => reveal(isFinite(audio.duration) ? audio.duration * 900 / words.length : 300),
-      () => reveal(60), // autoplay blocked or no voice: show the text, keep Listen
-    );
+    audio.onpause = () => playing(false);
+    audio.onended = () => { playing(false); done(); };
+    audio.onerror = () => { reveal(60); done(); };
     listen.onclick = () => {
       if (!audio.paused) return audio.pause();
       audio.currentTime = 0;
       audio.play().catch(() => toast('The voice is not available right now'));
     };
-    idle();
+    audio.src = await src;
+    if (!listen.isConnected) return; // they left meanwhile
+    audio.play().then(
+      () => reveal(isFinite(audio.duration) ? audio.duration * 900 / words.length : 300),
+      () => { reveal(60); done(); }, // autoplay blocked or no voice: show the text and go on
+    );
+  });
+
+  const begin = () => {
+    screen('coach', html`<section class="coach">
+      <div class="coach-top"><p class="label sq">The Coach</p></div>
+      <div class="coach-q"><h1 class="display question">${'Two short questions, out loud.'.split(' ').map(w => html`<span class="w on">${w}</span> `)}</h1></div>
+      <div class="answer" id="answer"><button class="btn primary big" id="start">${icon('mic')}<span>Start</span></button></div>
+      ${exitLinks()}</section>`);
+    $('#start').onclick = async e => {
+      audio.src = SILENCE;
+      audio.play().catch(() => {}); // inside the tap, so phones let the Coach speak later
+      e.currentTarget.disabled = true;
+      prefetch();
+      const mic = navigator.mediaDevices?.getUserMedia({ audio: true }).catch(() => null);
+      lines = await api('/api/voice/session', { method: 'POST' }).catch(() => null);
+      stream = await mic;
+      const connecting = stream && lines ? connect(lines.token, stream).catch(err => (console.warn(err), null)) : null;
+      if (lines) await stage('Hello', lines.intro, clip('/api/me/intro/audio'));
+      live = await connecting;
+      ask();
+    };
   };
 
+  const ask = async () => {
+    const spoken = stage(`Question ${i + 1} of ${questions.length}`, questions[i], clip(`/api/me/questions/${i}/audio`));
+    if (!live) return idle(); // without the live connection they may answer while the question plays
+    await spoken;
+    if (zone()) listen();
+  };
+
+  // Hands-free: the words appear as they speak; when no new words come for 2 s, the answer is done.
+  const listen = () => {
+    zone().innerHTML = html`
+      <p class="label heard">${wave(24)}<span>Listening</span></p>
+      <p class="said" id="said" aria-live="polite"></p>
+      <p class="row"><button class="btn primary" id="done"><span>Done</span></button>
+        <button class="link" id="type">Type instead</button></p>`;
+    const said = $('#said');
+    let text = '', quiet = null, over = false;
+    const stop = () => {
+      over = true;
+      clearTimeout(quiet);
+      clearTimeout(cap);
+      live.listening = live.track.enabled = false;
+      live.ondelta = null;
+    };
+    const end = async () => {
+      if (over || !said.isConnected) return;
+      stop();
+      $('#done').disabled = true;
+      const answer = ((await live.commit()) || text).trim();
+      if (!said.isConnected) return;
+      answer ? next(answer) : review('', "I didn't catch that. Type your answer, or try again.");
+    };
+    const cap = setTimeout(end, 60000); // ponytail: a fixed 60 s per answer, in case the room never goes quiet
+    live.ondelta = d => {
+      said.textContent = text += d;
+      clearTimeout(quiet);
+      quiet = setTimeout(end, 2000);
+    };
+    live.send({ type: 'input_audio_buffer.clear' }); // drop what came in while the Coach spoke
+    live.listening = true;
+    live.track.enabled = audio.paused;
+    meter(stream, $('.wave', zone()));
+    $('#done').onclick = end;
+    $('#type').onclick = () => { stop(); review(text); };
+  };
+
+  const next = text => {
+    answers[i] = text;
+    if (++i < questions.length) return ask();
+    finish();
+  };
+
+  const finish = async () => {
+    const saving = api('/api/me/answers', { json: { answers } }).then(() => null, err => err);
+    if (lines) await stage('Goodbye', lines.outro, clip('/api/me/outro/audio'));
+    const err = await saving;
+    if (!err) {
+      state.me.status = 'thinking';
+      return showWait();
+    }
+    if (err.status === 409) return boot(); // already answered in another tab
+    i = questions.length - 1;
+    if (!zone()) await stage(`Question ${i + 1} of ${questions.length}`, questions[i], clip(`/api/me/questions/${i}/audio`));
+    review(answers[i], err.message);
+  };
+
+  // ---------- fallback: tap to talk (Heval's record deck), or type ----------
   const idle = (hint = '') => {
     delete zone().dataset.rec;
     zone().innerHTML = html`${deck()}
-      <button class="btn primary hold" id="hold" aria-pressed="false">${icon('mic')}${wave(24)}<span>Tap to talk</span></button>
+      <button class="btn primary big hold" id="hold" aria-pressed="false">${icon('mic')}${wave(24)}<span>Tap to talk</span></button>
       <p class="row"><button class="link" id="type">Type instead</button><span class="label" role="status">${hint}</span></p>`;
     // One tap starts, the next tap stops: on the button or on the record itself.
     const toggle = () => holding ? release() : press();
@@ -350,38 +451,70 @@ function showCoach() {
     }
   };
 
-  // They always see the text before it is sent.
   const review = (text, hint = '') => {
     zone().innerHTML = html`
       <label class="field"><span class="label">Your answer</span>
         <textarea class="input" id="text" rows="4" maxlength="1000">${text}</textarea></label>
       <p class="row"><button class="btn primary" id="send"><span>Send</span></button>
-        <button class="link" id="again">${text ? 'Record again' : 'Use voice'}</button>
+        <button class="link" id="again">${text ? 'Speak again' : 'Use voice'}</button>
         <span class="label" role="status">${hint}</span></p>`;
     const box = $('#text'), send = $('#send');
     const sync = () => send.disabled = !box.value.trim();
     box.oninput = sync;
     sync();
     if (!text) box.focus();
-    $('#again').onclick = () => idle();
-    send.onclick = async () => {
-      answers[i] = box.value.trim();
-      if (++i < questions.length) return ask();
-      send.disabled = true;
-      try {
-        await api('/api/me/answers', { json: { answers } });
-        state.me.status = 'thinking';
-        showWait();
-      } catch (e) {
-        if (e.status === 409) return boot(); // already answered in another tab
-        i--;
-        send.disabled = false;
-        toast(e.message);
-      }
-    };
+    $('#again').onclick = () => live ? listen() : idle();
+    send.onclick = () => { send.disabled = true; next(box.value.trim()); };
   };
 
-  ask();
+  begin();
+}
+
+// Streams the microphone to OpenAI's live transcription over WebRTC. The token is short-lived and
+// made by our server, so the real key never reaches the phone. Events come back on a data channel.
+async function connect(token, mic) {
+  const pc = new RTCPeerConnection(), track = mic.getAudioTracks()[0];
+  rtc = pc;
+  track.enabled = false; // only on while the person answers
+  pc.addTrack(track, mic);
+  const dc = pc.createDataChannel('oai-events');
+  const live = {
+    track, listening: false, ondelta: null, item: null, onfinal: null,
+    send: ev => dc.readyState === 'open' && dc.send(JSON.stringify(ev)),
+    // End the answer; resolves with OpenAI's final transcript, or '' after 4 s.
+    commit() {
+      return new Promise(done => {
+        live.item = null;
+        live.onfinal = done;
+        setTimeout(() => { live.onfinal = null; done(''); }, 4000);
+        live.send({ type: 'input_audio_buffer.commit' });
+      });
+    },
+  };
+  dc.onmessage = e => {
+    const ev = JSON.parse(e.data);
+    if (ev.type === 'conversation.item.input_audio_transcription.delta') live.ondelta?.(ev.delta);
+    else if (ev.type === 'input_audio_buffer.committed' && live.onfinal) live.item = ev.item_id;
+    else if (ev.type === 'conversation.item.input_audio_transcription.completed' && ev.item_id === live.item) {
+      live.onfinal?.(ev.transcript);
+      live.onfinal = null;
+    } else if (ev.type === 'error' || ev.type.endsWith('.failed')) console.warn('Live transcription', ev);
+  };
+  try {
+    await pc.setLocalDescription(await pc.createOffer());
+    const r = await fetch('https://api.openai.com/v1/realtime/calls', {
+      method: 'POST', body: pc.localDescription.sdp,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/sdp' },
+    });
+    if (!r.ok) throw new Error(`Live transcription: ${r.status} ${await r.text()}`);
+    await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
+    await new Promise((ok, fail) => { dc.onopen = ok; setTimeout(fail, 10000, new Error('Live transcription: no connection')); });
+    return live;
+  } catch (err) {
+    pc.close();
+    rtc = null;
+    throw err;
+  }
 }
 
 // Live microphone level, so they can see the Coach hears them.

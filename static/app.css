@@ -238,7 +238,11 @@ textarea.input { display: block; resize: vertical; min-height: 96px; }
 .wave i:nth-child(3n) { animation-delay: -.6s; }
 @keyframes wave { 50% { height: 100%; } }
 .answer { display: grid; gap: 8px; }
-.hold { width: 100%; min-height: 72px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.big { width: 100%; min-height: 72px; }
+.hold { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.heard { display: flex; align-items: center; gap: 10px; color: var(--ink); }
+.said { min-height: 4.65em; font-size: var(--fs-md); line-height: 1.55; overflow-wrap: anywhere; }
+.said::after { content: "_"; animation: blink 1s steps(1) infinite; }
 .hold .wave { display: none; height: 28px; }
 .hold.on .wave { display: flex; }
 .hold.on .ic { display: none; }

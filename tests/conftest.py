@@ -105,6 +105,10 @@ async def fake_speak(text):
     return b"fake-mp3"
 
 
+async def fake_live_token():
+    return "ek_fake"
+
+
 @pytest.fixture
 def fake_ai(monkeypatch):
     monkeypatch.setattr(coach, "ask_questions", fake_ask_questions)
@@ -115,6 +119,7 @@ def fake_ai(monkeypatch):
     monkeypatch.setattr(scrapers, "fetch_events", fake_fetch_events)
     monkeypatch.setattr(voice, "transcribe", fake_transcribe)
     monkeypatch.setattr(voice, "speak", fake_speak)
+    monkeypatch.setattr(voice, "live_token", fake_live_token)
 
 
 @pytest.fixture

@@ -17,12 +17,11 @@ router = APIRouter()
 log = logging.getLogger(__name__)
 
 SCRAPE_TIMEOUT = 30  # seconds; after that the Coach goes on without LinkedIn
+# Used when the Coach fails, and to top its questions up to two: everyone answers exactly two.
 FALLBACK_QUESTIONS = [
     "What are you hoping to find at this event?",
     "What's something from your work that you're proud of?",
 ]
-# When the Coach thinks the profile already says enough, still ask one easy question.
-NO_QUESTIONS_DEFAULT = "What are you currently building?"
 
 
 def _ended(ends_at: str) -> bool:
@@ -92,7 +91,7 @@ async def get_to_know(person_id: int, form: JoinForm) -> None:
         person = db.person(data, person_id)
         if person is None:
             return
-        person["questions"] = list(questions) or [NO_QUESTIONS_DEFAULT]
+        person["questions"] = (list(questions) + [q for q in FALLBACK_QUESTIONS if q not in questions])[:2]
         person["status"] = "asking"
 
 
@@ -115,8 +114,6 @@ def answer(body: AnswersBody, background_tasks: BackgroundTasks, me: dict = Depe
         person = db.person(data, me["id"])
         if person is None or person["status"] != "asking":
             raise HTTPException(status_code=409, detail="The Coach isn't waiting for answers")
-        if len(body.answers) > len(person["questions"]):
-            raise HTTPException(status_code=422, detail="More answers than questions")
         person["answers"] = body.answers
         person["status"] = "thinking"
     background_tasks.add_task(build_my_profile, me["id"])

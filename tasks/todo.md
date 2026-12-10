@@ -152,7 +152,7 @@ Rules for every lane:
 
 ## Task 6: Coach questions and tailoring (Lane B)
 
-**Description:** In `coach.py`: one `MODEL` constant and a helper that builds LangChain's `ChatOpenAI`, passing a reasoning effort only if the chosen model supports one. Add the 8 tailoring paragraphs (4 Backgrounds + 4 Intents, content from SPEC.md section 6) and a pure function `tailoring_for(background, intent)` that returns only the ones that apply. Then `ask_questions` uses `.with_structured_output(...)` at low effort: the prompt holds the form, the LinkedIn profile (or "no LinkedIn"), and the tailoring, and returns at most 2 questions (any extra are cut). Start `scripts/smoke_ai.py`, which runs `ask_questions` for Hans with the real key and prints the questions and the time taken.
+**Description:** In `coach.py`: one `MODEL` constant and a helper that builds LangChain's `ChatOpenAI`, passing a reasoning effort only if the chosen model supports one. Add the 8 tailoring paragraphs (4 Backgrounds + 4 Intents, content from SPEC.md section 6) and a pure function `tailoring_for(background, intent)` that returns only the ones that apply. Then `ask_questions` uses `.with_structured_output(...)` at low effort: the prompt holds the form, the LinkedIn profile (or "no LinkedIn"), and the tailoring, and returns at most 2 questions (any extra are cut). **Changed on 2026-12-10 (the user's call):** the Coach always asks exactly 2; `join.py` tops up a shorter list from `FALLBACK_QUESTIONS`. Start `scripts/smoke_ai.py`, which runs `ask_questions` for Hans with the real key and prints the questions and the time taken.
 
 **Acceptance criteria:**
 - [x] `tailoring_for` returns exactly the paragraphs for the given Backgrounds and Intent
@@ -467,27 +467,25 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 
 ## Task 21: Hands-free voice conversation with live transcription
 
-**Status:** in progress (started 2026-12-10). The design is the user's, from a side chat on 2026-12-10.
+**Status:** built on 2026-12-10. The design is the user's, from a side chat on 2026-12-10.
 
 **Description:** The Coach's questions become one spoken conversation. The person presses Start once. The Coach says a short hello, asks question 1, listens, asks question 2 if there is one, says goodbye, and the answers are sent. No more taps.
 - **Speaking stays as it is:** mp3s from `voice.speak`. New `GET /api/me/intro/audio` and `GET /api/me/outro/audio` speak fixed sentences with the person's name (no AI call), served like the question audio.
-- **Listening is live:** the browser streams the microphone straight to OpenAI's Realtime API in transcription-only mode. OpenAI's own silence detection decides when the person has finished, so the transcript is ready the moment they stop.
-- **The key stays on the server:** new `POST /api/voice/session` needs the cookie and returns a short-lived token from `client.realtime.client_secrets.create(...)`. The installed `openai` 3.66.0 has that call and the live transcript events. The exact session settings (model, silence detection, audio format) are **not verified**: read the current docs before writing code.
+- **Listening is live:** the browser streams the microphone straight to OpenAI's Realtime API (WebRTC to `https://api.openai.com/v1/realtime/calls`) in a transcription-only session with `gpt-live-transcribe`. Words arrive while the person speaks. That model has no silence detection (the API rejects `turn_detection` for it), so **the browser ends an answer when no new words come for 2 seconds**, then sends `input_audio_buffer.commit` and takes the final transcript. A **Done** button ends it by hand, and an answer stops after 60 seconds. The microphone is muted while the Coach speaks.
+- **The key stays on the server:** `POST /api/voice/session` needs the cookie and the `asking` status, and returns a 60-second token from `client.realtime.client_secrets.create(...)` plus the hello and goodbye text.
 - **Frontend loop** in `static/app.js`: hello → for each question: play it, show the live transcript until silence → goodbye → `POST /api/me/answers`. Fetch the next audio while the current one plays, so there are no gaps.
-- **Fallback stays:** if the live connection fails (venue wifi), the screen goes back to today's hold-to-answer and "Type instead", which use `POST /api/voice/transcribe`.
+- **Fallback stays:** if the live connection fails (venue wifi), the screen goes back to tap-to-talk (Heval's record deck) and "Type instead", which use `POST /api/voice/transcribe`.
 
-**Open points to settle before building** (suggestions from the build session, not from the user):
-- A loud room may never count as silence. Suggested: a "Done" button that ends the answer by hand, plus a time limit per answer.
-- Today the person can correct the transcript before it is sent. Hands-free skips that. Suggested: keep "Type instead" as the way to correct.
+**Settled while building:** a **Done** button and a 60-second limit cover a loud room; **Type instead** stays on every answer for corrections. When nothing was heard, the answer box opens with "I didn't catch that".
 
 **Acceptance criteria:**
-- [ ] One press of Start runs hello, every question and goodbye, then sends the answers; the person reaches the Profile tab without another tap
-- [ ] `POST /api/voice/session` returns 401 without the cookie, and its response never contains `OPENAI_API_KEY` (OpenAI client faked in tests)
-- [ ] When the live connection fails, the hold-to-answer screen appears and the flow still finishes
+- [x] One press of Start runs hello, every question and goodbye, then sends the answers; the person reaches the Profile tab without another tap (checked with real OpenAI, a recorded voice fed in as the microphone: words appeared 1.3 s after speech began, each answer ended about 2 s after the speaker stopped, the final transcripts were complete)
+- [x] `POST /api/voice/session` returns 401 without the cookie, and its response never contains `OPENAI_API_KEY` (OpenAI client faked in tests)
+- [x] When the live connection fails, the tap-to-talk screen appears and the flow still finishes (checked with fake AI)
 
 **Verification:**
-- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_voice.py -q`
-- [ ] Manual check: the full conversation on `http://localhost:8000` from a laptop, then on the deployed HTTPS URL from a phone (phones give the microphone only to HTTPS pages)
+- [x] Tests pass: `.venv\Scripts\python -m pytest tests\test_voice.py -q`
+- [ ] Manual check: the full conversation with a real microphone on `http://localhost:8000` from a laptop, then on the deployed HTTPS URL from a phone (phones give the microphone only to HTTPS pages; on an iPhone, check the Coach's voice is not quiet while the microphone is open)
 
 **Dependencies:** Task 8 and the frontend in `static/`; the phone check needs Task 18
 

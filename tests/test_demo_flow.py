@@ -20,7 +20,7 @@ def test_the_whole_demo(client, monkeypatch):
         "name": "Hans", "intent": "job_seeker", "linkedin_url": "https://www.linkedin.com/in/hans", "consent": True})
     hans_token = client.cookies["token"]
     me = client.get("/api/me").json()
-    assert me["status"] == "asking" and 1 <= len(me["questions"]) <= 2
+    assert me["status"] == "asking" and len(me["questions"]) == 2
 
     # 2. He answers by voice (transcribed), and the Coach builds his profile.
     spoken = client.post("/api/voice/transcribe", files={"audio": ("answer.webm", b"..", "audio/webm")}).json()["text"]

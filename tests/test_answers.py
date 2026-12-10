@@ -82,17 +82,6 @@ def test_bad_answers_are_422(client, answers):
     assert client.post("/api/me/answers", json={"answers": answers}).status_code == 422
 
 
-def test_more_answers_than_questions_is_422(client, monkeypatch):
-    async def one_question(form, profile):
-        return ["Just one?"]
-
-    monkeypatch.setattr(coach, "ask_questions", one_question)
-    make_event()
-    me = join_as(client, HANS)
-    assert client.post("/api/me/answers", json={"answers": ["a", "b"]}).status_code == 422
-    assert stored_person(me)["status"] == "asking"
-
-
 def test_answers_without_cookie_is_401(client):
     make_event()
     assert client.post("/api/me/answers", json={"answers": ["Hi"]}).status_code == 401

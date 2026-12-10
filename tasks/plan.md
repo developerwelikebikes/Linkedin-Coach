@@ -13,7 +13,7 @@ Detailed tasks with acceptance criteria: [todo.md](todo.md).
 - **The database is one JSON file, no SQL.** The whole file is loaded into memory at startup. Every change goes through `with db.transaction() as data:`, which holds one global lock, lets you edit the lists, then writes the whole file safely: to a temp file first, then renamed over the old one, so a crash never leaves half a file. Deleting a person or an event goes through `db.delete_person` / `db.delete_event`, which also remove their suggestions, matches and notes. `ponytail:` global lock and whole-file rewrite are fine for a demo of about 20 people; move to SQLite if it ever grows to thousands.
 - **Slow work runs in the background.** Join and answers return at once; the scrape and AI steps run as FastAPI background tasks and move `person.status` along: `scraping → asking → thinking → ready`. The frontend polls `GET /api/me`.
 - **Nothing can leave a person stuck.** Scrape timeout (30 s) → continue without LinkedIn. Questions step fails → 2 fixed fallback questions. Profile step fails → Summary from the join form, no Suggestions, status still `ready`.
-- **AI output is never trusted blindly.** Every structured result is validated: at most 2 questions, at most 3 Matches, Match ids must exist in the event and not be the person themselves, scores clamped to 0–100.
+- **AI output is never trusted blindly.** Every structured result is validated: exactly 2 questions (topped up from fixed ones), at most 3 Matches, Match ids must exist in the event and not be the person themselves, scores clamped to 0–100.
 - **No free-form dicts in AI schemas.** OpenAI's strict structured output rejects open-ended `dict` fields, so "points per job ad" is a list of `{job_ad_id, points}` objects.
 - **Tests never call OpenAI.** `conftest.py` replaces the Coach, voice and scraper functions with fast fakes. One manual script (`scripts/smoke_ai.py`) runs the real AI steps.
 - **Login is a cookie.** Joining sets an `httponly` cookie with a random token; `db.current_person` reads it.
@@ -113,8 +113,8 @@ Depends(db.current_person) -> dict                              # a copy of my r
 | POST | `/api/me/answers` | 12 | answers → profile step → `ready` → Matches recomputed |
 | GET | `/api/me/questions/{i}/audio` | 8 | question *i* as mp3 (cached) |
 | POST | `/api/voice/transcribe` | 8 | recorded audio → text |
-| GET | `/api/me/intro/audio` · `/api/me/outro/audio` | 21 | not built yet: the Coach's spoken hello and goodbye (fixed text with my name, no AI call) |
-| POST | `/api/voice/session` | 21 | not built yet: a short-lived OpenAI token for live transcription, so the real key stays on the server |
+| GET | `/api/me/intro/audio` · `/api/me/outro/audio` | 21 | the Coach's spoken hello and goodbye (fixed text with my name, no AI call) |
+| POST | `/api/voice/session` | 21 | while I'm `asking`: a 60-second OpenAI token for live transcription (the real key stays on the server), plus the hello and goodbye text |
 | GET | `/api/me/profile` | 13 | my Suggestions and Profile scores |
 | POST | `/api/me/suggestions/{id}/deny` | 13 | every Suggestion starts accepted; denying one returns the new scores and my Summary without it |
 | GET | `/api/events/{event_id}/map` | 10 | everyone on the map, my Match ranks, my unread Notes count |
@@ -175,7 +175,7 @@ Depends(db.current_person) -> dict                              # a copy of my r
 - [x] Task 20: Real LinkedIn scraper (Apify), ported from Hans's PR #1 (live run: 10.8 s, $0.004)
 - [x] Task 16: Demo-flow test with fakes
 - [x] Task 17: Real-AI smoke run (gpt-5.4-mini, 6 runs on 2026-12-10: questions 1.7–3.1 s, profile 12.5–33.3 s, matches 7.7–12.5 s; Anna #1 in 6 of 6). Scoring tuned to judge the profile as written (headline and About weigh most): Hans now climbs 40–54 → 80 when he accepts every Suggestion, Anna still #1 in 3 of 3
-- [ ] Task 21: Hands-free voice conversation with live transcription (the user's design from a side chat on 2026-12-10; in progress)
+- [x] Task 21: Hands-free voice conversation with live transcription (the user's design; built 2026-12-10, checked against real OpenAI with a recorded voice; a real microphone and a phone not yet tried)
 - [ ] Task 18: Deploy setup and rehearsal checklist (README written; hosting provider still open)
 
 **Checkpoint 3:** the demo works with real OpenAI on the deployed HTTPS URL.

@@ -1,6 +1,8 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app import coach, db, join, scrapers
 from app.models import JoinForm
 from tests.conftest import FAKE_QUESTIONS
@@ -56,7 +58,7 @@ def test_join_sets_cookie_and_reaches_asking(client):
         "status": "asking",
         "questions": FAKE_QUESTIONS,
     }
-    assert len(me["questions"]) <= 2
+    assert len(me["questions"]) == 2
     assert stored_person(1)["linkedin"]["current_company"] == "Radhaus"
 
 
@@ -120,14 +122,19 @@ def test_failing_questions_step_uses_fallback_questions(client, monkeypatch):
     assert me["questions"] == join.FALLBACK_QUESTIONS
 
 
-def test_no_questions_from_the_coach_gives_one_default_question(client, monkeypatch):
-    async def none_needed(form, profile):
-        return []
+@pytest.mark.parametrize("from_coach, expected", [
+    ([], join.FALLBACK_QUESTIONS),
+    (["Just one?"], ["Just one?", join.FALLBACK_QUESTIONS[0]]),
+    ([join.FALLBACK_QUESTIONS[0]], join.FALLBACK_QUESTIONS),  # no question twice
+])
+def test_the_coach_always_asks_two_questions(client, monkeypatch, from_coach, expected):
+    async def few(form, profile):
+        return list(from_coach)
 
-    monkeypatch.setattr(coach, "ask_questions", none_needed)
+    monkeypatch.setattr(coach, "ask_questions", few)
     make_event()
     client.post("/api/events/1/join", json=HANS)
-    assert client.get("/api/me").json()["questions"] == [join.NO_QUESTIONS_DEFAULT]
+    assert client.get("/api/me").json()["questions"] == expected
 
 
 def test_person_who_left_meanwhile_is_not_recreated(client):

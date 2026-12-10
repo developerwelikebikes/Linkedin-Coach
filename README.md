@@ -35,6 +35,7 @@ Three files in `static/`, served by the same server at `/`: `index.html`, `app.c
 
 - `GET /api/me` decides the screen: Join form, "Reading your LinkedIn", the Coach's questions, then Home with the Profile and People tabs.
 - Phone and laptop share the code. Under 900 px wide the Person card slides up from the bottom; above it, it slides in from the right.
+- The Coach's questions are one spoken conversation: one tap on Start, then hello, two questions with the words appearing live, goodbye. An answer ends when no new words come for 2 seconds, or on **Done**. If the live connection fails, each question falls back to tap-to-talk (the record deck) or typing.
 - To act as a seeded person, open their dev-login link, then open `/`.
 - The fonts (Roboto Mono, Sora) load from Google Fonts. For a public site in Germany, copy them into `static/` instead.
 

@@ -96,12 +96,13 @@ def _linkedin(profile: LinkedInProfile | None) -> str:
 
 
 async def ask_questions(form: JoinForm, profile: LinkedInProfile | None) -> list[str]:
-    """At most 2 questions, spoken to the person after the scrape. Task 6."""
+    """Up to 2 questions, spoken to the person after the scrape; join.py tops them up to exactly 2. Task 6."""
     system = f"""You are the Coach at a networking event. You will improve this person's LinkedIn profile \
 and find them the right people to meet here.
 
-Ask 1 or 2 short questions about what their join form and LinkedIn profile don't already tell you \
-and you need to advise them well. Ask only 1 if the profile already answers the rest.
+Ask exactly 2 short questions about what their join form and LinkedIn profile don't already tell you \
+and you need to advise them well. Always ask 2, even when the profile already says a lot: then ask what they \
+want from this event or what they are working on right now.
 The questions are spoken aloud: one plain sentence each, no lists, no brackets. Write them in English.
 
 {tailoring_for(form.background, form.intent)}"""

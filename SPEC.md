@@ -23,7 +23,7 @@ The app is a **web app**: scanning the QR code opens a page in the phone's norma
    | Consent | yes | "Share my card with people at this event, and read my LinkedIn profile." |
 
 3. If they gave a LinkedIn link, Apify scrapes it. This usually takes about **15 seconds**, and the screen says "Reading your LinkedIn…". After **30 seconds** without a result, the Coach goes on without it.
-4. The Coach asks **at most 2 questions**, fewer if the LinkedIn profile already answers them.
+4. The Coach always asks **2 questions**, even when the LinkedIn profile already says a lot.
    - Each question is **spoken aloud** (OpenAI text-to-speech) and also shown as text.
    - The person **answers by voice**: they hold the 🎤 button, OpenAI speech-to-text turns the recording into text, and they see it before sending. A "type instead" link is always there.
    - English by default. If the person answers in German, the Coach continues in German.
@@ -100,7 +100,7 @@ The Coach is a **fixed sequence of steps, not a free-roaming agent**: each step 
 
 | Step | When | Input | Output | Reasoning effort |
 |---|---|---|---|---|
-| 1. Questions | after the scrape | Join form, LinkedIn profile | up to 2 questions, all at once | low (fast) |
+| 1. Questions | after the scrape | Join form, LinkedIn profile | 2 questions, all at once | low (fast) |
 | 2. Summary & Suggestions | after the answers | Join form, LinkedIn profile, answers, the Event's job ads | Summary (company, top 3 interests, what they look for), Suggestions, and for Job seekers: before score + points per Suggestion per job ad | medium |
 | 3. Matches | when someone new appears on the map | this person's Summary, short Summaries of everyone else | top 3 Matches, each with a reason and an Icebreaker | medium |
 
@@ -171,7 +171,7 @@ Each step ends in something you can see working:
 **Prepared beforehand:** the team, about 10 Sample people, and Anna (a Recruiter, job ad "Bike mechanic at BikeCo") are already on the map. Anna is the **only** Recruiter whose job ad fits a bike mechanic, so Anna reliably ranks as Hans's #1 Match. Anna's phone is open on the map.
 
 1. Hans scans the QR code and fills in the Join form: name, "I'm looking for a job", LinkedIn link, consent.
-2. Apify reads his LinkedIn, which takes about 15 seconds; use it to say one line about what the Coach is reading. Then the Coach asks up to 2 questions aloud, and Hans answers by voice.
+2. Apify reads his LinkedIn, which takes about 15 seconds; use it to say one line about what the Coach is reading. Then the Coach asks 2 questions aloud, and Hans answers by voice.
 3. **Profile:** his score for BikeCo's job ad. His Suggestions are accepted for him, and the score climbs, for example 48 → 81.
 4. **People map:** Hans appears. His 3 Matches are closest, with Anna first.
 5. Hans opens Anna's card, reads the Icebreaker and sends the Note.
