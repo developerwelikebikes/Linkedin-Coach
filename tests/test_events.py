@@ -154,3 +154,19 @@ def test_people_without_an_event_cannot_see_each_other(client):
     ready(client)
     assert client.get(f"/api/people/{other}").status_code == 404
     assert client.post(f"/api/people/{other}/notes", json={"text": "Hi"}).status_code == 404
+
+
+def test_without_the_coach_events_are_still_picked_by_my_skills_and_interests(client, calls, monkeypatch):
+    async def down(me, events):
+        raise RuntimeError("no AI key")
+
+    monkeypatch.setattr(coach, "pick_events", down)
+    me = ready(client)  # Hans: a Job seeker
+    with db.transaction() as data:
+        db.person(data, me)["linkedin"] = {"top_skills": ["Bike repair", "Bike"], "skills": ["SQL"]}
+    body = client.get("/api/me/events").json()
+    assert [(e["key"], e["reason"]) for e in body["events"]] == [
+        ("e1", "Mentions tech, Bike"),  # my interest and my skill are in the title
+        ("e2", "Good for meeting employers"),  # a career fair, for a Job seeker
+    ]
+    assert stored_person(me)["event_picks"] is None  # never cached: the Coach is asked again next time

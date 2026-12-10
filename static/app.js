@@ -663,6 +663,34 @@ const when = e => {
   return `${new Date(start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} · ${time(e.starts_at)}`;
 };
 
+// The date block on an event card: "Fri 25 Dec", "19:00" and a tag: Now / Today / Tomorrow / In 3 days.
+function evDate(e) {
+  const start = new Date(e.starts_at), opts = { timeZone: 'Europe/Berlin' };
+  const days = Math.round((new Date(start.toDateString()) - new Date(new Date().toDateString())) / 864e5);
+  const tag = when(e) === 'Now' ? 'Now' : days <= 0 ? 'Today' : days === 1 ? 'Tomorrow' : days < 7 ? `In ${days} days` : '';
+  return {
+    day: start.toLocaleDateString('en-GB', { ...opts, weekday: 'short', day: 'numeric', month: 'short' }),
+    at: start.toLocaleTimeString('en-GB', { ...opts, hour: '2-digit', minute: '2-digit' }), tag,
+  };
+}
+
+/** One tap "add to my calendar": an .ics file, made in the browser. */
+function downloadIcs(e) {
+  const t = s => new Date(s).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const esc_ = s => String(s).replace(/[\\,;]/g, m => '\\' + m).replace(/\n/g, '\\n');
+  const end = e.ends_at || new Date(Date.parse(e.starts_at) + 4 * 36e5).toISOString();
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//LinkedIn Coach//Events//EN', 'BEGIN:VEVENT',
+    `UID:${e.key}@linkedin-coach`, `DTSTAMP:${t(new Date())}`, `DTSTART:${t(e.starts_at)}`, `DTEND:${t(end)}`,
+    `SUMMARY:${esc_(e.title)}`, `LOCATION:${esc_([e.venue, e.city].filter(Boolean).join(', '))}`,
+    e.url ? `URL:${e.url}` : '', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+  const a = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })),
+    download: `${e.title.replace(/[^\w\- ]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'event'}.ics`,
+  });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 async function showEvents() {
   const n = showEvents.n = (showEvents.n || 0) + 1; // a newer visit or city wins over a slow older answer
   const city = CITIES.includes(localStorage.getItem('lc_city')) ? localStorage.getItem('lc_city') : 'Munich';
@@ -691,12 +719,17 @@ async function showEvents() {
     list.innerHTML = html`
       ${d.source === 'example' && html`<p class="label sq">Example events: the server has no Luma access</p>`}
       ${d.error && html`<p class="label sq error" role="alert">${d.error}</p>`}
-      ${shown.length ? html`<ul class="evs">${shown.map(e => html`<li class="ev">
-        <p class="ev-title">${e.title}</p>
-        <p class="label">${[when(e), e.venue || e.city].filter(Boolean).join(' · ')}</p>
-        ${e.reason && html`<p><span class="label">For you:</span> ${e.reason}</p>`}
-        <p class="row">${e.people > 0 && html`<span class="label sq here"><b>${e.people} ${e.people === 1 ? 'person' : 'people'} here</b></span>`}
-          <button class="btn primary" data-key="${e.key}"><span>Join</span></button></p></li>`)}</ul>`
+      ${shown.length ? html`<ul class="evs">${shown.map(e => { const w = evDate(e); return html`<li class="ev${e.reason ? ' picked' : ''}">
+        <p class="ev-date"><b>${w.day}</b><span>${w.at}</span>${w.tag && html`<i>${w.tag}</i>`}</p>
+        <div class="ev-main">
+          <p class="ev-title">${e.title}</p>
+          <p class="label">${e.venue || e.city}</p>
+          ${e.reason && html`<p class="ev-why"><span class="label">For you</span>${e.reason}</p>`}
+          <p class="row">${e.people > 0 && html`<span class="label sq here"><b>${e.people} ${e.people === 1 ? 'person' : 'people'} here</b></span>`}
+            ${/^https:\/\//.test(e.url || '') && !e.key.startsWith('example-') ? html`<a class="link" href="${e.url}" target="_blank" rel="noopener noreferrer">Open on Luma ↗</a>` : ''}
+            <button class="link" data-ics="${e.key}">Add to calendar</button>
+            <button class="btn primary" data-key="${e.key}"><span>Join</span></button></p>
+        </div></li>`; })}</ul>`
       : html`<p class="empty">No event found. Try another word or city, or paste the event's Luma link.</p>`}`;
   };
 
@@ -710,6 +743,8 @@ async function showEvents() {
   $('#city').onchange = e => { localStorage.setItem('lc_city', e.target.value); showEvents(); };
 
   $('.main').onclick = async e => {
+    const ics = e.target.closest('[data-ics]');
+    if (ics) return downloadIcs(d.events.find(x => x.key === ics.dataset.ics));
     const btn = e.target.closest('[data-key], [data-url]');
     if (!btn) return;
     const ev = btn.dataset.key && d.events.find(x => x.key === btn.dataset.key), link = q.value.trim();
@@ -991,18 +1026,26 @@ function contours(land, W, H, sigma, pad, all = land) {
       'mix up': 'Experienced all-rounders', 'mix mid': 'Mixed crowd', 'mix new': 'Newcomers',
     }[`${side} ${age}`];
     // the flag stands just above the highest dot on the hill, and its text stays on screen
-    let fy = Math.max(pad.t - 2, Math.min(...on.map(q => q.y)) - 34);
+    const fy0 = Math.max(pad.t - 2, Math.min(...on.map(q => q.y)) - 34);
     const right = pk.x > W * .6, text = `${name} · ${on.length}`, tw = text.length * 6.6 + 26;
-    const x0 = right ? pk.x - tw : pk.x - 6, x1 = right ? pk.x + 6 : pk.x + tw;
-    // keep the pill off every dot (and its name) and off the other pills
-    const hitsDot = y => all.some(q => q.x > x0 - 18 && q.x < x1 + 18 && y > q.y - 30 && y < q.y + 40);
-    const hitsFlag = y => flags.some(f => x0 < f.x1 && x1 > f.x0 && Math.abs(y - f.y) < 24);
-    const tries = [0, -12, -24, -36, -48, -60, 12, 24, 36, 48, 60, 72, 84].map(o => fy + o).filter(y => y > pad.t - 6 && y < H - pad.b);
-    fy = tries.find(y => !hitsFlag(y) && !hitsDot(y)) ?? tries.find(y => !hitsFlag(y)) ?? fy;
+    const span = ax => right ? [ax - tw, ax + 6] : [ax - 6, ax + tw];
+    // keep the pill off every dot (and its name) and off the other pills: try above and below the hill,
+    // then the same a little to the side (towards the middle) when that column is crowded
+    const dotsHit = (ax, y) => { const [x0, x1] = span(ax); return all.filter(q => q.x > x0 - 28 && q.x < x1 + 28 && y > q.y - 30 && y < q.y + 40).length; };
+    const hitsFlag = (ax, y) => { const [x0, x1] = span(ax); return flags.some(f => x0 < f.x1 && x1 > f.x0 && Math.abs(y - f.y) < 24); };
+    const below = Math.max(...on.map(q => q.y)) + 50; // under the lowest name on the hill
+    const ys = [0, -12, -24, -36, -48, -60, 12, 24, 36, 48, 60, 72, 84].map(o => fy0 + o).concat([0, 16, 32].map(o => below + o))
+      .filter(y => y > pad.t - 6 && y < H - pad.b);
+    const xs = [0, 1, -1, 2, -2, 3].map(k => pk.x + (right ? -1 : 1) * k * 60).filter(ax => span(ax)[0] > 4 && span(ax)[1] < W - 4);
+    const spots = xs.flatMap(ax => ys.map(y => [ax, y]));
+    // a crowded map (a phone) may have no free spot: then the one that covers the fewest names
+    const free = spots.filter(([x, y]) => !hitsFlag(x, y));
+    const [ax, fy] = free.length ? free.reduce((best, s_) => dotsHit(...s_) < dotsHit(...best) ? s_ : best) : [pk.x, fy0];
+    const [x0, x1] = span(ax);
     flags.push({ x0, x1, y: fy });
     const key = `${side}-${age}`, on_ = state.focus?.key === key;
     out += `<g class="peak${on_ ? ' on' : ''}" data-peak="${key}" data-name="${esc(name)}" data-ids="${on.map(q => q.p.id).join(',')}"`
-      + ` transform="translate(${pk.x.toFixed(0)} ${fy.toFixed(0)})" role="button" tabindex="0">`
+      + ` transform="translate(${ax.toFixed(0)} ${fy.toFixed(0)})" role="button" tabindex="0">`
       + `<rect x="${right ? -tw + 6 : -6}" y="-9" width="${tw}" height="18" rx="9"/>`
       + `<circle cx="${right ? -tw + 16 : 4}" cy="0" r="3"/>`
       + `<text x="${right ? -tw + 24 : 12}" y="3.5">${esc(text)}</text></g>`;

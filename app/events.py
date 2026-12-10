@@ -4,6 +4,7 @@ Picking one puts me in that event (made on its first pick) and computes everyone
 import asyncio
 import logging
 import os
+import re
 import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
@@ -60,6 +61,60 @@ def _ready(me: dict) -> None:
         raise HTTPException(status_code=409, detail="The Coach is still writing your profile")
 
 
+# Words that say an event is good for my Intent, when the Coach can't rank (no AI key, or it failed).
+INTENT_WORDS = {
+    "job_seeker": ("career", "careers", "job", "jobs", "hiring", "recruiting", "workshop"),
+    "recruiter": ("talent", "hiring", "career", "careers", "jobs", "students"),
+    "partner_seeker": ("founder", "founders", "startup", "startups", "investor", "investors", "pitch"),
+    "networker": ("meetup", "networking", "community", "mixer"),
+}
+INTENT_REASON = {
+    "job_seeker": "good for meeting employers",
+    "recruiter": "good for meeting candidates",
+    "partner_seeker": "good for meeting founders",
+    "networker": "a good crowd to meet",
+}
+_SKIP = {"and", "the", "with", "for", "from", "who", "your", "our", "at", "in", "of", "to", "a", "an", "&"}
+# too common to say an event fits: "Customer service" must not pick every event that mentions "service"
+_GENERIC = _SKIP | {
+    "service", "services", "customer", "customers", "system", "systems", "management", "skills", "work", "team",
+    "teams", "building", "development", "tools", "business", "communication", "event", "events", "networking",
+}
+
+
+def _hit(text: str, term: str) -> str | None:
+    """The term itself if the event mentions it, else its first telling word ("E-bike" of "E-bike diagnostics")."""
+    if _has(text, term):
+        return term
+    return next((w for w in re.findall(r"[^\W_][\w-]{2,}", term) if w.lower() not in _GENERIC and _has(text, w)), None)
+
+
+def _has(text: str, term: str) -> bool:
+    """Whole words only: "AI" must not match "trAIning"."""
+    return re.search(rf"(?<!\w){re.escape(term)}(?!\w)", text, re.I) is not None
+
+
+def fallback_picks(me: dict, events: list[EventItem]) -> list[dict]:
+    """Up to 5 picks without AI: the event mentions my skills or interests, or fits my Intent.
+    Only used when coach.pick_events fails, and never cached, so the Coach is asked again next time."""
+    summary, li = me.get("summary") or {}, me.get("linkedin") or {}
+    mine = [*summary.get("interests", []), *li.get("top_skills", []), *li.get("skills", []), *li.get("interests", [])]
+    mine = [t.strip() for t in mine if isinstance(t, str) and len(t.strip()) > 1 and t.strip().lower() not in _SKIP]
+    scored = []
+    for e in events:
+        text = " ".join([e.title, *e.categories, e.about])
+        hits = list(dict.fromkeys(h for h in (_hit(text, t) for t in mine) if h))
+        fits = any(_has(text, w) for w in INTENT_WORDS.get(me.get("intent"), ()))
+        score = 2 * len(hits) + fits
+        if score:
+            reason = f"Mentions {', '.join(hits[:3])}" if hits else ""
+            if fits:
+                why = INTENT_REASON[me["intent"]]
+                reason = f"{reason}, and {why}" if reason else why[0].upper() + why[1:]
+            scored.append((-score, e.starts_at, {"event_id": e.id, "reason": reason}))
+    return [p for *_, p in sorted(scored, key=lambda x: x[:2])][:5]
+
+
 @router.get("/api/me/events")
 async def my_events(city: City = "Munich", me: dict = Depends(db.current_person)):
     _ready(me)
@@ -73,13 +128,13 @@ async def my_events(city: City = "Munich", me: dict = Depends(db.current_person)
         try:
             found = await coach.pick_events(brief, luma)
         except Exception:
-            log.exception("pick_events failed for person %s; showing events by date", me["id"])
+            log.exception("pick_events failed for person %s; picking by skills and interests", me["id"])
         else:
             picks = {"city": city, "picks": [p.model_dump() for p in found]}
             with db.transaction() as data:
                 if person := db.person(data, me["id"]):
                     person["event_picks"] = picks
-    picked = picks["picks"] if picks else []
+    picked = picks["picks"] if picks else fallback_picks(me, luma)
     reasons = {p["event_id"]: p["reason"] for p in picked}
     rank = {p["event_id"]: n for n, p in enumerate(picked)}
 
