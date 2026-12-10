@@ -14,7 +14,7 @@ type Tips = { score_before: number; score_after: number; suggestions: Tip[]; ski
   event_tips: { event_id: string; tip: string }[]; goal: Role; target: string | null; city: string; coach: "claude" | "offline"; at: string };
 type TipEvent = { id: string; url: string | null; name: string; start: string; tz: string; venue: string | null; city: string | null; tip: string | null; reasons?: { icon: string; text: string }[] };
 
-const CONSENT = "I agree that LinkedIn Coach reads my own public LinkedIn profile and keeps it for me until I delete it. People at an event see my card only after I join that event.";
+const CONSENT = "I agree that TalentRoom reads my own public LinkedIn profile and keeps it for me until I delete it. People at an event see my card only after I join that event.";
 
 export function useMyProfile() {
   const [profile, setProfile] = useState<MyProfile | null | undefined>(undefined); // undefined = loading

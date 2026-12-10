@@ -30,8 +30,8 @@ function downloadIcs(e: Ev) {
   const t = (s: string) => new Date(s).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const esc = (s: string) => s.replace(/[\\,;]/g, (m) => "\\" + m).replace(/\n/g, "\\n");
   const end = e.end ?? new Date(Date.parse(e.start) + 2 * 3600e3).toISOString();
-  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//LinkedIn Coach//Events//EN", "BEGIN:VEVENT",
-    `UID:${e.id}@linkedin-coach`, `DTSTAMP:${t(new Date().toISOString())}`, `DTSTART:${t(e.start)}`, `DTEND:${t(end)}`,
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TalentRoom//Events//EN", "BEGIN:VEVENT",
+    `UID:${e.id}@talentroom`, `DTSTAMP:${t(new Date().toISOString())}`, `DTSTART:${t(e.start)}`, `DTEND:${t(end)}`,
     `SUMMARY:${esc(e.name)}`, `LOCATION:${esc([e.venue, e.city].filter(Boolean).join(", "))}`, e.url ? `URL:${e.url}` : "",
     `DESCRIPTION:${esc(e.url ?? "")}`, "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
   const a = document.createElement("a");

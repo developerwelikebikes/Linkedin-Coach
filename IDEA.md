@@ -1,4 +1,4 @@
-# LinkedIn Coach
+# TalentRoom
 
 **Visibility by intention.**
 

@@ -1,4 +1,4 @@
-# LinkedIn Coach (SMASH-D, Claude Impact Lab Munich)
+# TalentRoom (SMASH-D, Claude Impact Lab Munich)
 
 Visibility by intention. See [IDEA.md](IDEA.md).
 
