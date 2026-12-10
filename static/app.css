@@ -95,16 +95,19 @@ body[data-screen="wait"] .rules { opacity: 0; }
 }
 .mark { font: 400 20px/1 var(--display); letter-spacing: -.054em; text-transform: uppercase; color: inherit; text-decoration: none; }
 .tabs { display: flex; align-items: center; gap: 2px; font-size: var(--fs-sm); text-transform: uppercase; }
-.tabs a { padding: 6px 8px; color: inherit; text-decoration: none; transition: color .3s ease; }
-.tabs a:not([aria-current]) { color: var(--ink-70); }
-.tabs a:hover { color: var(--ink); }
-/* the active link sits in a crossed box, as on the reference */
-.tabs a[aria-current] {
-  outline: 1px solid var(--ink-50); outline-offset: -1px;
-  background:
-    linear-gradient(to top right, transparent calc(50% - .5px), var(--ink-30) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)),
-    linear-gradient(to top left, transparent calc(50% - .5px), var(--ink-30) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px));
+.tabs a {
+  position: relative; display: inline-flex; align-items: center; min-height: 32px; padding: 6px 12px;
+  border-radius: 999px; color: var(--ink-70); text-decoration: none;
+  transition: color .25s ease, background-color .25s ease;
 }
+.tabs a:hover { color: var(--ink); background: rgba(var(--ink-rgb), .07); }
+.tabs a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the page you are on: a solid pill with a small signal-orange dot */
+.tabs a[aria-current] { color: var(--bg); background: var(--ink); }
+.tabs a[aria-current]::before {
+  content: ""; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: var(--accent);
+}
+.tabs > span { color: var(--ink-30); }
 .tabs sup { margin-left: 4px; font-size: 10px; }
 .tabs sup:not(:empty) { padding: 1px 5px; background: var(--accent); border-radius: 2px; }
 
@@ -380,16 +383,23 @@ select.input { width: auto; }
 .rings { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--ink-30); stroke-width: 1; }
 .rings .ticks { stroke-width: 6; stroke-dasharray: 1 8; }
 .dot {
-  --d: 30px;
+  --d: 34px;
   position: absolute; width: var(--d); height: var(--d); transform: translate(-50%, -50%);
   display: grid; place-items: center; border-radius: 50%;
-  background: var(--c); color: #fff; border: 1.5px solid var(--c);
+  /* the person's photo (or initials), a thin light gap, then a thin ring in their colour */
+  background: var(--bg); color: var(--ink); border: 2px solid var(--bg); box-shadow: 0 0 0 2px var(--c);
   transition: left .9s var(--ease), top .9s var(--ease), scale .3s ease, opacity .4s ease;
   animation: pop .7s var(--ease) backwards;
 }
-.dot[data-rank] { --d: 38px; }
+.dot[data-rank] { --d: 42px; }
 .dot.me { --d: 46px; font-size: 10px; text-transform: uppercase; }
-.dot[data-sample] { background: var(--bg); color: var(--c); }
+.face {
+  display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 50%;
+  background: rgba(var(--ink-rgb), .08); font-size: 11px; letter-spacing: .02em; text-transform: uppercase;
+}
+.face img { width: 100%; height: 100%; object-fit: cover; }
+.dot.me .face { background: var(--ink); color: var(--bg); }
+.dot.me[data-photo] .face { background: none; }
 .dot:hover, .dot:focus-visible { scale: 1.14; z-index: 2; }
 .dot:focus-visible { outline-offset: 3px; }
 .dot::before { content: ""; position: absolute; inset: -8px; } /* 44px tap target */
@@ -429,18 +439,57 @@ select.input { width: auto; }
 .terrain .lv.high { stroke: var(--accent); stroke-width: 1.5; opacity: 1; }
 .terrain .cross { stroke: var(--ink-30); stroke-dasharray: 2 6; }
 @keyframes rise { from { opacity: 0; } }
-.peak { animation: rise .6s ease .6s backwards; }
-.peak path { fill: var(--accent); stroke: var(--ink); stroke-width: 1; }
-.peak text { fill: var(--ink); stroke: var(--bg); stroke-width: 4; paint-order: stroke; font: 400 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .02em; }
-.axis { position: absolute; z-index: 1; font-size: 10px; text-transform: uppercase; color: var(--ink-70); pointer-events: none; }
-.axis.x0 { left: 4px; top: 50%; transform: rotate(-90deg) translateX(-50%); transform-origin: left top; }
-.axis.x1 { right: 4px; top: 50%; transform: rotate(90deg) translateX(50%); transform-origin: right top; }
+.terrain .heat { animation: rise 1s ease backwards; image-rendering: auto; }
+.terrain .lv { stroke: rgba(var(--ink-rgb), .35); }
+/* hotspot names: a pill you can tap to see only the people in that crowd */
+.peak { animation: rise .6s ease .6s backwards; cursor: pointer; pointer-events: all; }
+.peak rect { fill: var(--bg); stroke: var(--ink); stroke-width: 1; transition: fill .2s ease; }
+.peak circle { fill: var(--accent); stroke: none; }
+.peak text { fill: var(--ink); stroke: none; font: 400 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .02em; }
+.peak:hover rect, .peak:focus-visible rect { fill: rgba(var(--accent-rgb), .18); }
+.peak.on rect { fill: var(--ink); }
+.peak.on text { fill: var(--bg); }
+.peak:focus { outline: none; }
+
+/* "How to read this map": shown only on the Whole event view */
+.howto {
+  position: absolute; z-index: 4; right: var(--gutter); top: 12px; max-width: min(320px, calc(100% - 2 * var(--gutter)));
+  font-size: var(--fs-label); background: var(--bg); border: 1px solid var(--ink-30); border-radius: 6px;
+  transition: opacity .4s ease;
+}
+.people:not([data-view="event"]) .howto { opacity: 0; pointer-events: none; }
+.howto summary { min-height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; cursor: pointer; list-style: none; text-transform: uppercase; }
+.howto summary::-webkit-details-marker { display: none; }
+.howto summary::before { content: "?"; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); color: var(--bg); font-size: 11px; }
+.howto[open] summary::after { content: "×"; margin-left: auto; font-size: 14px; }
+.howto ul { display: grid; gap: 10px; padding: 4px 12px 14px; line-height: 1.4; }
+.howto li { display: grid; grid-template-columns: 34px 1fr; align-items: center; gap: 8px; }
+.howto .k { font-weight: 400; text-align: center; white-space: nowrap; }
+.howto .dot-k { justify-self: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(var(--ink-rgb), .12); border: 2px solid var(--bg); box-shadow: 0 0 0 2px var(--job_seeker); }
+.howto .heat-k { justify-self: center; width: 30px; height: 14px; border-radius: 7px; background: radial-gradient(circle, var(--accent), rgba(var(--accent-rgb), .15)); }
+@media (max-width: 599px) { /* a round "?" next to the switch; the guide opens below it */
+  .howto summary { padding: 0 8px; }
+  .howto:not([open]) summary span { display: none; }
+  .people[data-view="event"] .axis.y1 { top: 98px; }
+}
+/* the two directions of the map: four flat pills, easy to read at a glance */
+.axis {
+  position: absolute; z-index: 1; padding: 4px 12px; border-radius: 999px; pointer-events: none;
+  font-size: 12px; line-height: 1; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap;
+  color: var(--ink); background: var(--bg); border: 1px solid var(--ink-30);
+}
+.axis.x0, .axis.x1 { bottom: 8px; color: var(--bg); background: var(--ink); border-color: var(--ink); }
+.axis.x0 { left: var(--gutter); }
+.axis.x1 { right: var(--gutter); }
 .axis.y1 { left: 50%; top: 92px; transform: translateX(-50%); }
 @media (min-width: 600px) {
   .map-hint { top: 12px; left: calc(var(--gutter) + 260px); max-width: calc(100% - 2 * var(--gutter) - 260px); min-height: 36px; display: flex; align-items: center; }
   .axis.y1 { top: 58px; }
+  /* on the Whole event view the hint sits under the switch, clear of the guide */
+  .people[data-view="event"] .map-hint { top: 54px; left: var(--gutter); max-width: calc(100% - 2 * var(--gutter)); min-height: 24px; }
+  .people[data-view="event"] .axis.y1 { top: 86px; }
 }
-.axis.y0 { left: 50%; bottom: 4px; transform: translateX(-50%); }
+.axis.y0 { left: 50%; bottom: 8px; transform: translateX(-50%); }
 .filter { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; text-transform: uppercase; color: inherit; transition: opacity .3s ease; }
 .legend:has([aria-pressed="true"]) .filter:not([aria-pressed="true"]) { opacity: .4; }
 .filter[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }

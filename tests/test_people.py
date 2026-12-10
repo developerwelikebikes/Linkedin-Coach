@@ -84,3 +84,34 @@ def test_dev_login_only_with_dev_login_on(client, monkeypatch):
     assert client.get("/api/dev/login/wrong-token").status_code == 404
     assert client.get(f"/api/dev/login/{ids['Anna']['token']}").json() == {"ok": True, "name": "Anna"}
     assert client.get("/api/events/1/map").json()["me_id"] == ids["Anna"]["id"]  # the cookie is set
+
+
+def test_map_and_photo_route_serve_linkedin_photos_of_my_event_only(client, monkeypatch):
+    import httpx
+
+    from app import people
+
+    ids = setup_event()
+    with db.transaction() as data:
+        db.person(data, ids["Anna"]["id"])["linkedin"] = {"photo_url": "https://media.licdn.com/dms/image/anna.jpg"}
+        db.person(data, ids["Sam"]["id"])["linkedin"] = {"photo_url": "https://evil.example.com/x.jpg"}
+        db.person(data, ids["Olga"]["id"])["linkedin"] = {"photo_url": "https://media.licdn.com/olga.jpg"}
+    people._photos.clear()
+    fetched = []
+
+    async def fake_get(self, url, **kw):
+        fetched.append(url)
+        return httpx.Response(200, headers={"content-type": "image/jpeg"}, content=b"JPEG")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    client.cookies.set("token", ids["Hans"]["token"])
+    photos = {p["name"]: p["photo"] for p in client.get("/api/events/1/map").json()["people"]}
+    assert photos == {"Hans": None, "Anna": f"/api/photo/{ids['Anna']['id']}", "Sam": None}  # only LinkedIn's host
+
+    r = client.get(photos["Anna"])
+    assert r.status_code == 200 and r.content == b"JPEG" and r.headers["content-type"] == "image/jpeg"
+    client.get(photos["Anna"])
+    assert fetched == ["https://media.licdn.com/dms/image/anna.jpg"]  # fetched once, then cached
+    assert client.get(f"/api/photo/{ids['Sam']['id']}").status_code == 404
+    assert client.get(f"/api/photo/{ids['Olga']['id']}").status_code == 404  # another event
+    assert client.get(f"/api/photo/{ids['Hans']['id']}").status_code == 404  # no photo

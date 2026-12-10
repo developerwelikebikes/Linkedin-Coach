@@ -740,12 +740,19 @@ function showPeople() {
   screen('home', html`<section class="people" data-view="${state.view}">
     <h1 class="display" aria-label="People map">People</h1>
     <div class="map" id="map"><svg class="rings" aria-hidden="true"></svg><svg class="terrain" aria-hidden="true"></svg>
-      <span class="axis x0">← Business</span><span class="axis x1">Technical →</span>
-      <span class="axis y1">↑ Established</span><span class="axis y0">↓ Starting out</span></div>
+      <span class="axis x0">← Business</span><span class="axis x1">Tech →</span>
+      <span class="axis y1">↑ Experienced</span><span class="axis y0">↓ New</span></div>
     <div class="views" role="group" aria-label="Map view">
       <button class="view" data-view="you" aria-pressed="${state.view === 'you'}">Around you</button>
       <button class="view" data-view="event" aria-pressed="${state.view === 'event'}">Whole event</button></div>
     <p class="map-hint label" id="hint"></p>
+    <details class="howto" id="howto"><summary aria-label="How to read this map"><span>How to read this map</span></summary>
+      <ul>
+        <li><b class="k dot-k"></b>Each circle is one person here. The ring colour shows what they are looking for</li>
+        <li><b class="k">← →</b>Left: business &amp; creative people. Right: tech people</li>
+        <li><b class="k">↑ ↓</b>Top: experienced. Bottom: new to the field</li>
+        <li><b class="k heat-k"></b>Orange areas are crowds with a lot in common. Tap a hotspot name to see who is in it</li>
+      </ul></details>
     <div class="badge" id="badge" hidden></div>
     <footer class="hud">
       <ul class="legend">${Object.entries(INTENTS).map(([k, v]) => html`
@@ -753,12 +760,23 @@ function showPeople() {
       <p class="label" id="event"></p>
       ${exitLinks()}
     </footer></section>`);
-  const open = e => { const el = e.target.closest('[data-id]'); if (el) openCard(+el.dataset.id); };
+  const open = e => {
+    const spot = e.target.closest('[data-peak]');
+    if (spot) {
+      const key = spot.dataset.peak;
+      state.focus = state.focus?.key === key ? null : { key, name: spot.dataset.name, ids: new Set(spot.dataset.ids.split(',').map(Number)) };
+      return state.map && drawMap(state.map);
+    }
+    const el = e.target.closest('[data-id]');
+    if (el) openCard(+el.dataset.id);
+  };
   $('#map').onclick = $('#badge').onclick = open;
+  $('#map').onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('[data-peak]')) { e.preventDefault(); open(e); } };
   $('.views').onclick = e => {
     const b = e.target.closest('[data-view]');
     if (!b || b.dataset.view === state.view) return;
     state.view = b.dataset.view;
+    state.focus = null;
     localStorage.setItem('lc_map_view', state.view);
     $('.people').dataset.view = state.view;
     $$('.view').forEach(v => v.setAttribute('aria-pressed', v === b));
@@ -769,12 +787,15 @@ function showPeople() {
     const b = e.target.closest('[data-intent]');
     if (!b) return;
     state.only = state.only === b.dataset.intent ? null : b.dataset.intent;
+    state.focus = null;
     $$('.filter').forEach(f => f.setAttribute('aria-pressed', f.dataset.intent === state.only));
     if (state.map) drawMap(state.map);
   };
   if (state.map) { drawMap(state.map); drawBadge(state.map); }
 }
 addEventListener('resize', () => state.map && $('#map') && drawMap(state.map));
+
+const initialsOf = (p, mine) => mine ? 'You' : p.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2);
 
 // Me in the middle, my Matches on the inner ring, everyone else further out.
 function drawMap(d) {
@@ -804,7 +825,8 @@ function drawMap(d) {
     }
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
-    el.classList.toggle('dim', !!state.only && !mine && p.intent !== state.only);
+    const focusOut = state.view === 'event' && state.focus && !state.focus.ids.has(p.id);
+    el.classList.toggle('dim', !mine && ((!!state.only && p.intent !== state.only) || !!focusOut));
     const sig = JSON.stringify(p);
     if (el.dataset.sig === sig) continue; // unchanged: leave it alone so nothing re-animates
     el.dataset.sig = sig;
@@ -814,10 +836,18 @@ function drawMap(d) {
     el.style.setProperty('--c', mine ? 'var(--ink)' : `var(--${p.intent})`);
     el.setAttribute('aria-label', [p.name, mine ? 'you' : INTENTS[p.intent].label,
       p.match_rank && `Match ${p.match_rank}`, p.is_sample && 'Sample'].filter(Boolean).join(', '));
-    el.innerHTML = html`${mine ? 'You' : icon(p.intent)}
+    // a face: the LinkedIn photo if there is one, else initials; the colour is only the thin ring around it
+    el.toggleAttribute('data-photo', !!p.photo);
+    el.innerHTML = html`<span class="face">${p.photo ? html`<img src="${p.photo}" alt="" loading="lazy" decoding="async">` : initialsOf(p, mine)}</span>
       <span class="dot-label"><b>${p.match_rank ? `0${p.match_rank} ` : ''}${p.name}</b>${p.is_sample ? raw('<i>Sample</i>') : ''}
         ${p.background.length ? html`<i class="bg">${p.background.map(b => SHORT[b]).join(' · ')}</i>` : ''}</span>`;
   }
+  // a photo that fails to load falls back to initials
+  $$('.dot img', box).forEach(img => img.onerror = () => {
+    const dot = img.closest('.dot'), p = d.people.find(x => String(x.id) === dot.dataset.id);
+    dot.toggleAttribute('data-photo', false);
+    img.parentNode.textContent = p ? initialsOf(p, p.id === d.me_id) : '';
+  });
   const ids = new Set(d.people.map(p => String(p.id)));
   $$('.dot', box).forEach(el => ids.has(el.dataset.id) || el.remove());
   $('#event').textContent = [state.event?.name, state.event?.city, `${d.people.length} people`].filter(Boolean).join(' · ');
@@ -847,7 +877,7 @@ function terrainSpot(p) {
 
 function drawTerrain(d, W, H) {
   const narrow = W < 600;
-  const pad = { l: narrow ? 34 : 70, r: narrow ? 34 : 70, t: narrow ? 136 : 104, b: narrow ? 52 : 40 };
+  const pad = { l: narrow ? 34 : 56, r: narrow ? 34 : 56, t: narrow ? 136 : 122, b: narrow ? 72 : 68 };
   const w = W - pad.l - pad.r, h = H - pad.t - pad.b;
   const pts = d.people.map(p => { const [x, y] = terrainSpot(p); return { p, x: pad.l + x * w, y: pad.t + (1 - y) * h }; });
 
@@ -865,20 +895,23 @@ function drawTerrain(d, W, H) {
 
   // the land: who is counted depends on the legend filter
   const land = pts.filter(q => !state.only || q.p.intent === state.only);
-  const sig = [W, H, state.only, ...land.map(q => `${q.p.id}:${q.x | 0},${q.y | 0}`)].join('|');
+  const sig = [W, H, state.only, state.focus?.key, ...land.map(q => `${q.p.id}:${q.x | 0},${q.y | 0}`)].join('|');
   const svg = $('.terrain');
   if (svg.dataset.sig !== sig) {
     svg.dataset.sig = sig;
-    svg.innerHTML = contours(land, W, H, Math.min(w, h) * (narrow ? .17 : .13), pad);
+    svg.innerHTML = contours(land, W, H, Math.min(w, h) * (narrow ? .17 : .13), pad, pts);
   }
-  $('#hint').textContent = state.only
-    ? `Only ${INTENTS[state.only].label.toLowerCase()}s · tap again to see everyone`
-    : 'Hills are where many people have a lot in common';
+  const names = state.focus && d.people.filter(p => state.focus.ids.has(p.id)).map(p => p.id === d.me_id ? 'you' : p.name);
+  $('#hint').textContent = state.focus
+    ? `${state.focus.name}: ${names.join(', ')} · tap the name again to see everyone`
+    : state.only
+      ? `Only ${INTENTS[state.only].label.toLowerCase()}s · tap again to see everyone`
+      : 'Tap a name on the map to see that crowd';
   return new Map(pts.map(q => [q.p.id, [q.x, q.y]]));
 }
 
 // Density on a grid, then marching squares for the contour lines, then the summits.
-function contours(land, W, H, sigma, pad) {
+function contours(land, W, H, sigma, pad, all = land) {
   const cell = 8, nx = Math.ceil(W / cell) + 1, ny = Math.ceil(H / cell) + 1, f = new Float32Array(nx * ny);
   const s2 = 2 * sigma * sigma;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
@@ -888,9 +921,18 @@ function contours(land, W, H, sigma, pad) {
   }
   const max = Math.max(...f);
   if (!land.length || max < .05) return '';
-  const levels = [.2, .32, .44, .56, .68, .8, .9].map(k => k * Math.max(max, 1.2));
+  const levels = [.32, .44, .56, .68, .8, .9].map(k => k * Math.max(max, 1.2));
   const lerp = (a, b, t) => a + (b - a) * t;
-  let out = `<path class="cross" d="M${pad.l} ${H / 2}H${W - pad.r}M${W / 2} ${pad.t}V${H - pad.b}"/>`;
+  // the heat layer: one pixel per grid cell, smoothed by the browser when it is scaled up
+  const cv = Object.assign(document.createElement('canvas'), { width: nx, height: ny }), cx = cv.getContext('2d');
+  const img = cx.createImageData(nx, ny), top = Math.max(max, 1.2);
+  for (let k = 0; k < f.length; k++) {
+    const t = Math.min(1, f[k] / top), a = t < .3 ? 0 : Math.pow((t - .3) / .7, .8);
+    img.data.set([255, 95 + (1 - a) * 90, a * 40, a * 150], k * 4); // pale peach → signal orange
+  }
+  cx.putImageData(img, 0, 0);
+  let out = `<image class="heat" href="${cv.toDataURL()}" x="0" y="0" width="${(nx - 1) * cell}" height="${(ny - 1) * cell}" preserveAspectRatio="none"/>`
+    + `<path class="cross" d="M${pad.l} ${H / 2}H${W - pad.r}M${W / 2} ${pad.t}V${H - pad.b}"/>`;
   levels.forEach((lv, n) => {
     let dpath = '';
     for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
@@ -906,7 +948,7 @@ function contours(land, W, H, sigma, pad) {
       }[code];
       for (let k = 0; k < seg.length; k += 2) dpath += `M${seg[k][0].toFixed(1)} ${seg[k][1].toFixed(1)}L${seg[k + 1][0].toFixed(1)} ${seg[k + 1][1].toFixed(1)}`;
     }
-    out += `<path class="lv${n >= 5 ? ' high' : ''}" style="--n:${n}" d="${dpath}"/>`;
+    out += `<path class="lv${n >= 4 ? ' high' : ''}" style="--n:${n}" d="${dpath}"/>`;
   });
 
   // summits: local highs, each named after its corner of the map and how many people stand on it
@@ -924,15 +966,28 @@ function contours(land, W, H, sigma, pad) {
     const on = land.filter(q => Math.hypot(q.x - pk.x, q.y - pk.y) < sigma * 1.25);
     if (on.length < 2) continue;
     const tx = (pk.x - pad.l) / (W - pad.l - pad.r), ty = 1 - (pk.y - pad.t) / (H - pad.t - pad.b);
-    const name = [tx > .62 ? 'Technical' : tx < .38 ? 'Business' : 'Mixed', ty > .6 ? 'established' : ty < .4 ? 'starting out' : ''].filter(Boolean).join(', ');
+    const side = tx > .62 ? 'tech' : tx < .38 ? 'biz' : 'mix', age = ty > .6 ? 'up' : ty < .4 ? 'new' : 'mid';
+    const name = {
+      'tech up': 'Senior tech', 'tech mid': 'Tech crowd', 'tech new': 'Tech starters',
+      'biz up': 'Business leaders', 'biz mid': 'Business crowd', 'biz new': 'Business starters',
+      'mix up': 'Experienced all-rounders', 'mix mid': 'Mixed crowd', 'mix new': 'Newcomers',
+    }[`${side} ${age}`];
     // the flag stands just above the highest dot on the hill, and its text stays on screen
-    let fy = Math.max(pad.t - 24, Math.min(...on.map(q => q.y)) - 34);
-    const right = pk.x > W * .6, text = `${name} · ${on.length} people`, tw = text.length * 6.4 + 14;
+    let fy = Math.max(pad.t - 2, Math.min(...on.map(q => q.y)) - 34);
+    const right = pk.x > W * .6, text = `${name} · ${on.length}`, tw = text.length * 6.6 + 26;
     const x0 = right ? pk.x - tw : pk.x - 6, x1 = right ? pk.x + 6 : pk.x + tw;
-    while (flags.some(f => x0 < f.x1 && x1 > f.x0 && Math.abs(fy - f.y) < 18)) fy += 18;
+    // keep the pill off every dot (and its name) and off the other pills
+    const hitsDot = y => all.some(q => q.x > x0 - 18 && q.x < x1 + 18 && y > q.y - 30 && y < q.y + 40);
+    const hitsFlag = y => flags.some(f => x0 < f.x1 && x1 > f.x0 && Math.abs(y - f.y) < 24);
+    const tries = [0, -12, -24, -36, -48, -60, 12, 24, 36, 48, 60, 72, 84].map(o => fy + o).filter(y => y > pad.t - 6 && y < H - pad.b);
+    fy = tries.find(y => !hitsFlag(y) && !hitsDot(y)) ?? tries.find(y => !hitsFlag(y)) ?? fy;
     flags.push({ x0, x1, y: fy });
-    out += `<g class="peak" transform="translate(${pk.x.toFixed(0)} ${fy.toFixed(0)})"><path d="M-5 4L0 -4L5 4Z"/>`
-      + `<text x="${right ? -9 : 9}" y="4" text-anchor="${right ? 'end' : 'start'}">${esc(text)}</text></g>`;
+    const key = `${side}-${age}`, on_ = state.focus?.key === key;
+    out += `<g class="peak${on_ ? ' on' : ''}" data-peak="${key}" data-name="${esc(name)}" data-ids="${on.map(q => q.p.id).join(',')}"`
+      + ` transform="translate(${pk.x.toFixed(0)} ${fy.toFixed(0)})" role="button" tabindex="0">`
+      + `<rect x="${right ? -tw + 6 : -6}" y="-9" width="${tw}" height="18" rx="9"/>`
+      + `<circle cx="${right ? -tw + 16 : 4}" cy="0" r="3"/>`
+      + `<text x="${right ? -tw + 24 : 12}" y="3.5">${esc(text)}</text></g>`;
   }
   return out;
 }

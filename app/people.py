@@ -1,11 +1,25 @@
 import copy
 import os
+import re
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app import db
 
 router = APIRouter()
+
+# Profile photos from the LinkedIn scrape (idea and approach: Hans's /api/photo). The server fetches
+# the picture once and serves it from here, so attendees' browsers never talk to LinkedIn's CDN.
+PHOTO_HOST = re.compile(r"^https://([a-z0-9-]+\.)*licdn\.com/")
+PHOTO_MAX_BYTES = 2_000_000
+_photos: dict[int, tuple[str, str, bytes]] = {}  # person id -> (source url, content type, bytes)
+
+
+def photo_source(p: dict) -> str | None:
+    """The person's LinkedIn photo URL, only if it is on LinkedIn's own image host."""
+    url = (p.get("linkedin") or {}).get("photo_url")
+    return url if isinstance(url, str) and PHOTO_HOST.match(url) else None
 
 
 @router.get("/api/events/{event_id}/map")
@@ -25,6 +39,7 @@ def people_map(event_id: int, me: dict = Depends(db.current_person)):
                 # For the event-wide terrain map; the same words are on everyone's person card already.
                 "headline": (p["summary"] or {}).get("headline", ""),
                 "interests": list((p["summary"] or {}).get("interests", [])),
+                "photo": f"/api/photo/{p['id']}" if photo_source(p) else None,
             }
             for p in data["people"]
             if p["event_id"] == event_id and p["status"] == "ready"
@@ -81,3 +96,27 @@ def dev_login(token: str, response: Response):
         raise HTTPException(status_code=404)
     db.set_login_cookie(response, token)
     return {"ok": True, "name": found}
+
+
+@router.get("/api/photo/{person_id}")
+async def photo(person_id: int, me: dict = Depends(db.current_person)):
+    """Someone's LinkedIn photo, for people at my event only."""
+    with db.read() as data:
+        p = db.person(data, person_id)
+        url = photo_source(p) if p and p["event_id"] == me["event_id"] else None
+    if not url:
+        raise HTTPException(status_code=404, detail="No photo")
+    hit = _photos.get(person_id)
+    if hit is None or hit[0] != url:
+        try:
+            async with httpx.AsyncClient(timeout=6) as client:
+                r = await client.get(url)
+        except httpx.HTTPError:
+            raise HTTPException(status_code=404, detail="No photo") from None
+        ctype = r.headers.get("content-type", "")
+        if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) > PHOTO_MAX_BYTES:
+            raise HTTPException(status_code=404, detail="No photo")
+        if len(_photos) >= 500:  # a small in-memory cache, emptied when it gets big
+            _photos.clear()
+        hit = _photos[person_id] = (url, ctype, r.content)
+    return Response(hit[2], media_type=hit[1], headers={"Cache-Control": "private, max-age=3600"})
