@@ -1,13 +1,16 @@
-"""Join flow: the Join form, then scrape + Coach questions in the background; GET /api/me."""
+"""Join flow: the Join form, then scrape + Coach questions in the background; GET /api/me;
+the answers, then the Coach's Profile step in the background."""
 
 import asyncio
 import logging
 from datetime import datetime, timezone
+from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from pydantic import BaseModel, Field, StringConstraints
 
-from app import coach, db, scrapers
-from app.models import JoinForm
+from app import coach, db, matching, scrapers
+from app.models import JobAd, JoinForm, LinkedInProfile, ProfileResult, Summary
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -85,3 +88,88 @@ async def get_to_know(person_id: int, form: JoinForm) -> None:
 @router.get("/api/me")
 def me(person: dict = Depends(db.current_person)):
     return {k: person[k] for k in ("id", "event_id", "name", "intent", "background", "status", "questions")}
+
+
+Answer = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class AnswersBody(BaseModel):
+    answers: list[Answer] = Field(min_length=1, max_length=2)
+
+
+@router.post("/api/me/answers")
+def answer(body: AnswersBody, background_tasks: BackgroundTasks, me: dict = Depends(db.current_person)):
+    # Check and set the status in one transaction, so a double submit can't start two Profile steps.
+    with db.transaction() as data:
+        person = db.person(data, me["id"])
+        if person is None or person["status"] != "asking":
+            raise HTTPException(status_code=409, detail="The Coach isn't waiting for answers")
+        if len(body.answers) > len(person["questions"]):
+            raise HTTPException(status_code=422, detail="More answers than questions")
+        person["answers"] = body.answers
+        person["status"] = "thinking"
+    background_tasks.add_task(build_my_profile, me["id"])
+    return {"status": "thinking"}
+
+
+def fallback_profile(form: JoinForm, profile: LinkedInProfile | None, answers: list[str]) -> ProfileResult:
+    p = profile or LinkedInProfile(full_name=form.name)
+    summary = Summary(
+        headline=p.headline or form.intent.replace("_", " ").capitalize(),  # "Job seeker"
+        company=p.current_company,
+        about=p.about,
+        interests=p.skills[:3],
+        looking_for=answers[0] if answers else "",
+    )
+    return ProfileResult(summary=summary, suggestions=[], scores=[])
+
+
+async def build_my_profile(person_id: int) -> None:
+    """The Coach's Profile step. A failing Coach falls back to a form-based Summary,
+    so the person always reaches `ready`."""
+    with db.read() as data:
+        me = db.person(data, person_id)
+        if me is None:
+            return
+        event_id = me["event_id"]
+        answers = list(me["answers"])
+        form = JoinForm(
+            name=me["name"],
+            background=me["background"],
+            intent=me["intent"],
+            job_ad=me["job_ad"],
+            linkedin_url=me["linkedin_url"],
+            consent=True,
+        )
+        profile = LinkedInProfile.model_validate(me["linkedin"]) if me["linkedin"] else None
+        job_ads = [
+            JobAd(id=p["id"], text=p["job_ad"])
+            for p in data["people"]
+            if p["event_id"] == event_id and p["intent"] == "recruiter" and p["id"] != person_id and p["job_ad"]
+        ]
+
+    try:
+        result = await coach.build_profile(form, profile, answers, job_ads)
+    except Exception:
+        log.exception("build_profile failed for person %s; using a form-based Summary", person_id)
+        result = fallback_profile(form, profile, answers)
+
+    with db.transaction() as data:
+        me = db.person(data, person_id)
+        if me is None:
+            return  # they left meanwhile
+        me["summary"] = result.summary.model_dump()
+        me["scores"] = [s.model_dump() for s in result.scores]
+        for s in result.suggestions:
+            data["suggestions"].append(
+                {
+                    "id": db.next_id(data, "suggestions"),
+                    "person_id": person_id,
+                    "field": s.field,
+                    "text": s.text,
+                    "points": [p.model_dump() for p in s.points],
+                    "state": "open",
+                }
+            )
+        me["status"] = "ready"
+    await matching.recompute_matches(event_id)
