@@ -1,0 +1,493 @@
+# LinkedIn Coach backend: tasks
+
+Overview, contracts, API table and subagent lanes: [plan.md](plan.md). Product rules: [SPEC.md](../SPEC.md). Words: [CONTEXT.md](../CONTEXT.md).
+
+**Mocked, not built:** the Apify LinkedIn scraper (Task 4) and the events scraper (Task 19). Both read JSON files behind the real function signatures.
+
+**Setup (PowerShell, once):**
+
+```powershell
+python -m venv .venv
+```
+```powershell
+.venv\Scripts\pip install -r requirements.txt
+```
+
+**Run one task's tests:** `.venv\Scripts\python -m pytest tests\test_<name>.py -q`
+**Run the server:** `.venv\Scripts\uvicorn app.main:app --reload`
+
+---
+
+## Phase 0: Foundation (one agent, in order)
+
+## Task 1: Project skeleton; the app boots
+
+**Description:** Create the Python project: `requirements.txt` (fastapi, uvicorn[standard], python-multipart, langchain-openai, openai, python-dotenv, pytest, httpx), `.env.example`, `.gitignore`, and `app/main.py` with the FastAPI app. `main.py` includes a router from every feature module, created here as empty `router = APIRouter()` stubs, so no later lane ever edits `main.py`. Its lifespan starts `cleanup.loop()` (a stub here). It serves `static/` if that folder exists, plus `GET /api/health`.
+
+**Acceptance criteria:**
+- [ ] `uvicorn app.main:app` starts and `GET /api/health` returns `{"ok": true}`
+- [ ] `join`, `people`, `profile`, `notes`, `voice` and `cleanup` each exist with an empty router that `main.py` includes
+- [ ] `.env` is git-ignored; `.env.example` lists `OPENAI_API_KEY`, `DB_PATH`, `MOCK_SCRAPE_SECONDS`, `DEV_LOGIN`
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_health.py -q`
+- [ ] Manual check: start the server, then `Invoke-RestMethod http://127.0.0.1:8000/api/health`
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `requirements.txt`, `.env.example`, `.gitignore`
+- `app/__init__.py`, `app/main.py`
+- `app/join.py`, `app/people.py`, `app/profile.py`, `app/notes.py`, `app/voice.py`, `app/cleanup.py` (one-line stubs)
+- `tests/test_health.py`
+
+**Estimated scope:** Medium (many files, all tiny)
+
+## Task 2: Contracts: shared models, stubs and test fakes
+
+**Description:** Write every shared Pydantic model from plan.md "Contracts" into `app/models.py`, and every cross-module function as a stub that raises `NotImplementedError`: `coach.py` (4 functions), `scrapers.py` (2), `voice.py` (2), `matching.py` (1). Put list limits on the models (questions ≤ 2, matches ≤ 3, starters = 3). Write `tests/conftest.py` with a `client` fixture (FastAPI `TestClient` on a temporary `DB_PATH`) and a `fake_ai` fixture that replaces all 9 functions with fast, deterministic fakes. The fake `pick_matches` must rank Recruiters first for a Job seeker, so Task 16 can check the demo. **Every lane builds on this file set, so get it reviewed before Phase 1.**
+
+**Acceptance criteria:**
+- [ ] Every model and signature in plan.md "Contracts" exists, and all modules import without errors
+- [ ] `client` and `fake_ai` fixtures work in a sample test
+- [ ] Model limits reject a 3rd question and a 4th match
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_models.py -q`
+- [ ] Manual check: you read `models.py` and agree with the contracts
+
+**Dependencies:** Task 1
+
+**Files likely touched:**
+- `app/models.py`, `app/coach.py`, `app/scrapers.py`, `app/voice.py`, `app/matching.py`
+- `tests/conftest.py`, `tests/test_models.py`
+
+**Estimated scope:** Medium
+
+## Task 3: Database schema and the current-person cookie
+
+**Description:** `app/db.py` with the 5 tables from plan.md, `connect()` (reads `DB_PATH`, rows as dicts, foreign keys on, WAL mode), `init_db()` called from the lifespan in `main.py`, and a `current_person` dependency that reads the `token` cookie. Also add the shared read helpers lanes will need, so nobody edits `db.py` later: `load_brief(conn, person_id) -> PersonBrief` and `ready_briefs(conn, event_id) -> list[PersonBrief]`.
+
+**Acceptance criteria:**
+- [ ] `init_db()` creates the 5 tables and can run twice safely
+- [ ] Deleting a person also deletes their suggestions, matches and notes, in both directions
+- [ ] `current_person` returns 401 without a valid cookie
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_db.py -q`
+
+**Dependencies:** Task 2
+
+**Files likely touched:**
+- `app/db.py`, `app/main.py` (lifespan only)
+- `tests/test_db.py`
+
+**Estimated scope:** Small
+
+## Checkpoint 0: Foundation
+- [ ] `.venv\Scripts\python -m pytest -q` passes
+- [ ] The app boots and `/api/health` is 200
+- [ ] **You have reviewed `models.py` and the stubs:** every lane depends on them
+- [ ] Commit, then start the Phase 1 lanes
+
+---
+
+## Phase 1: five lanes in parallel
+
+Lane A: Tasks 4 → 5 · Lane B: Tasks 6 → 7 · Lane C: Task 8 · Lane D: Tasks 9 → 10 · Lane E: Task 11.
+Rules for every lane: edit only your own files and tests. Never edit `models.py`, `db.py`, `main.py` or `conftest.py`; if a contract is missing, stop and report.
+
+## Task 4: Mock LinkedIn scraper (Lane A)
+
+**Description:** MOCK of the Apify scraper. `scrape_linkedin(url)` takes the slug from `linkedin.com/in/<slug>`, loads `mocks/linkedin/<slug>.json`, falls back to `mocks/linkedin/default.json`, waits `MOCK_SCRAPE_SECONDS` (default 15, like the real scraper; tests set 0), and returns a `LinkedInProfile`. A URL that isn't a LinkedIn profile returns `None`. Write `hans.json`: a bike mechanic with 8 years on e-bikes in Munich, with a deliberately weak headline so the Coach has something to fix. Mark the function `# MOCK: replace with the Apify actor; keep this signature`.
+
+**Acceptance criteria:**
+- [ ] A known slug returns its file; an unknown slug returns `default.json`; a non-LinkedIn URL returns `None`
+- [ ] The wait comes from `MOCK_SCRAPE_SECONDS`
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_scrapers.py -q`
+
+**Dependencies:** Task 2
+
+**Files likely touched:**
+- `app/scrapers.py`
+- `mocks/linkedin/hans.json`, `mocks/linkedin/default.json`
+- `tests/test_scrapers.py`
+
+**Estimated scope:** Small
+
+## Task 5: Join flow (Lane A)
+
+**Description:** `POST /api/events/{event_id}/join` validates the `JoinForm`: a job ad is required for Recruiters only, consent must be true, and the event must exist and not have ended. It creates the person with status `scraping`, sets the `token` cookie, and starts a background task: scrape (cut off after 30 s, then continue without) → store the profile → `coach.ask_questions` (on any error, use 2 fixed fallback questions) → store the questions → status `asking`. `GET /api/me` returns my id, name, Intent, status, and my questions once there are any.
+
+**Acceptance criteria:**
+- [ ] With `fake_ai`, joining sets the cookie, and `GET /api/me` shows `asking` with at most 2 questions
+- [ ] A Recruiter without a job ad, or consent false → 422; unknown event → 404
+- [ ] A slow scrape (past the timeout) or a failing `ask_questions` still ends in `asking`
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_join.py -q`
+
+**Dependencies:** Tasks 3, 4
+
+**Files likely touched:**
+- `app/join.py`
+- `tests/test_join.py`
+
+**Estimated scope:** Medium
+
+## Task 6: Coach questions and tailoring (Lane B)
+
+**Description:** In `coach.py`: one `MODEL` constant and a helper that builds LangChain's `ChatOpenAI`, passing a reasoning effort only if the chosen model supports one. Add the 8 tailoring paragraphs (4 Backgrounds + 4 Intents, content from SPEC.md section 6) and a pure function `tailoring_for(background, intent)` that returns only the ones that apply. Then `ask_questions` uses `.with_structured_output(...)` at low effort: the prompt holds the form, the LinkedIn profile (or "no LinkedIn"), and the tailoring, and returns at most 2 questions (any extra are cut). Start `scripts/smoke_ai.py`, which runs `ask_questions` for Hans with the real key and prints the questions and the time taken.
+
+**Acceptance criteria:**
+- [ ] `tailoring_for` returns exactly the paragraphs for the given Backgrounds and Intent
+- [ ] `ask_questions` never returns more than 2 questions, and never an empty one
+- [ ] The smoke script prints 1–2 sensible questions for Hans
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_coach.py -q`
+- [ ] Manual check: `.venv\Scripts\python scripts\smoke_ai.py` (needs `OPENAI_API_KEY`)
+
+**Dependencies:** Task 2
+
+**Files likely touched:**
+- `app/coach.py`, `scripts/smoke_ai.py`
+- `tests/test_coach.py`
+
+**Estimated scope:** Medium
+
+## Task 7: Coach profile and matches (Lane B)
+
+**Description:** `build_profile` returns a `ProfileResult`. The prompt holds the form, profile, answers, the event's job ads and the tailoring, and explains the scoring: a before-score of 0–100 per job ad, points per Suggestion per job ad, and the total never above 100. A pure `clean_profile` clamps scores, drops points for unknown job ads, removes scores for anyone who isn't a Job seeker, and keeps at most 5 Suggestions. `pick_matches` follows the Intent priorities from SPEC.md section 4; a pure `clean_matches` drops unknown ids, the person themselves and duplicates, and keeps at most 3. Extend the smoke script: Hans's profile against Anna's job ad, and Hans's matches against `seed_data.json` (or 3 inline briefs until Lane D merges).
+
+**Acceptance criteria:**
+- [ ] `clean_matches` drops unknown, self and duplicate ids and keeps ≤ 3 (unit test)
+- [ ] `clean_profile` keeps scores in 0–100 with before + points ≤ 100, and non–Job seekers get no scores (unit test)
+- [ ] Smoke: Hans gets Suggestions with points for Anna's job ad, and Anna is his #1 Match
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_coach.py -q`
+- [ ] Manual check: `.venv\Scripts\python scripts\smoke_ai.py`
+
+**Dependencies:** Task 6
+
+**Files likely touched:**
+- `app/coach.py`, `scripts/smoke_ai.py`
+- `tests/test_coach.py`
+
+**Estimated scope:** Medium
+
+## Task 8: Voice (Lane C)
+
+**Description:** `transcribe(audio, filename)` calls OpenAI speech-to-text through the plain `openai` package. It passes the real filename, because iPhones record mp4 and Chrome records webm. `speak(text)` calls OpenAI text-to-speech and returns mp3, cached in memory by text (`ponytail:` the cache is lost on restart, which is fine). Routes: `POST /api/voice/transcribe` (an upload, max 10 MB, needs the cookie) and `GET /api/me/questions/{i}/audio` (my question *i* as `audio/mpeg`). Model names are constants at the top of the file.
+
+**Acceptance criteria:**
+- [ ] `.webm` and `.mp4` uploads both return text (OpenAI client faked in tests)
+- [ ] Question audio is `audio/mpeg`, and asking for the same text twice calls OpenAI once
+- [ ] No cookie → 401; question index out of range → 404; file over 10 MB → 413
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_voice.py -q`
+- [ ] Manual check: record a short clip, post it with `Invoke-RestMethod`, and read the text back
+
+**Dependencies:** Tasks 2, 3
+
+**Files likely touched:**
+- `app/voice.py`
+- `tests/test_voice.py`
+
+**Estimated scope:** Small
+
+## Task 9: Seed data, seed and reset scripts (Lane D)
+
+**Description:** `seed_data.json` holds:
+- one event in Munich;
+- the 5 teammates other than Hans (first names, hand-written Summaries they approve);
+- Anna, a Recruiter at BikeCo with the job ad "Bike mechanic at BikeCo" (a teammate's phone plays Anna);
+- 10 Sample people spread over all Intents and Backgrounds, one of them a second Recruiter with an unrelated job ad, for contrast.
+
+Anna must be the **only** Recruiter whose job ad fits a bike mechanic. `scripts/seed.py` exposes a `seed(conn, data)` function (Task 16 reuses it). It wipes the previous demo event, creates the event (start now, end in 48 hours, so the 24-hour deletion can't hit it during the hackathon) and creates everyone with status `ready`, `seeded = 1` and no AI calls. It prints the join URL and a dev-login URL per teammate. `scripts/reset.py` deletes everyone with `seeded = 0`.
+
+**Acceptance criteria:**
+- [ ] Seeding gives 1 event, 6 real people (5 teammates + Anna) and 10 Sample people, all `ready`; seeding twice gives the same counts
+- [ ] Anna is the only Recruiter whose job ad mentions bikes
+- [ ] `reset` removes only people who joined live
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_seed.py -q`
+- [ ] Manual check: `.venv\Scripts\python scripts\seed.py` prints the URLs
+
+**Dependencies:** Task 3
+
+**Files likely touched:**
+- `seed_data.json`, `scripts/seed.py`, `scripts/reset.py`
+- `tests/test_seed.py`
+
+**Estimated scope:** Medium
+
+## Task 10: People map and Person card (Lane D)
+
+**Description:**
+- `GET /api/events/{event_id}/map` (the frontend polls it every 3 s) returns my id, everyone in my event with status `ready` (id, name, Intent, Background, `is_sample`), my Matches' ranks, and my unread Notes count.
+- `GET /api/people/{person_id}` returns the Person card:
+  - **About them:** name, headline, company, Background, Intent, interests, what they look for, job ad if a Recruiter, `is_sample`;
+  - the **Icebreaker** if they're my Match;
+  - the Notes between us, oldest first.
+  Opening a card marks their Notes to me as read.
+- `GET /api/dev/login/{token}` sets the cookie so Anna's phone can act as Anna. It works only when `DEV_LOGIN=1`, and returns 404 otherwise.
+
+**Acceptance criteria:**
+- [ ] The map lists only `ready` people from my event, with my Match ranks and unread count
+- [ ] A card shows an Icebreaker only for my Matches; a person from another event → 404
+- [ ] Opening a card marks that person's Notes to me as read
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_people.py -q`
+- [ ] Manual check: seed, dev-login as Anna, open the map URL in the browser
+
+**Dependencies:** Tasks 3, 9
+
+**Files likely touched:**
+- `app/people.py`
+- `tests/test_people.py`
+
+**Estimated scope:** Medium
+
+## Task 11: Leave event and 24-hour deletion (Lane E)
+
+**Description:** `DELETE /api/me` (used by both "Leave event" and "Start over") deletes me and everything that hangs off me, clears the cookie, and recomputes Matches for the event in the background. `purge_expired(now)` deletes every event that ended more than 24 hours ago, with all its data. `cleanup.loop()` runs it at startup and then every 10 minutes, and keeps going if one run fails.
+
+**Acceptance criteria:**
+- [ ] `DELETE /api/me` removes me with my suggestions, matches and notes, and clears the cookie
+- [ ] `purge_expired` deletes events that ended more than 24 h ago with all their data, and keeps the rest
+- [ ] An exception in one cleanup run doesn't stop the loop
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_cleanup.py -q`
+
+**Dependencies:** Task 3
+
+**Files likely touched:**
+- `app/cleanup.py`
+- `tests/test_cleanup.py`
+
+**Estimated scope:** Small
+
+## Checkpoint 1: after Phase 1
+- [ ] All 5 lanes merged; `.venv\Scripts\python -m pytest -q` passes
+- [ ] Seed, then dev-login as Anna: the map shows 16 people
+- [ ] With fake AI, a join reaches `asking` with 2 questions
+- [ ] The smoke script runs all 3 AI steps against the real API (schemas accepted)
+
+---
+
+## Phase 2: four lanes in parallel
+
+Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same rules as Phase 1.
+
+## Task 12: Answers → Profile step (Lane A)
+
+**Description:** `POST /api/me/answers` takes 1–2 answers of up to 1,000 characters each, and only works while my status is `asking`. It sets `thinking` and starts a background task:
+1. collect the event's job ads (every Recruiter's except mine);
+2. call `coach.build_profile`. On any error, fall back to a Summary built from the form and the profile, with no Suggestions;
+3. store the Summary, the scores and the suggestion rows, and set status `ready`;
+4. `await matching.recompute_matches(event_id)`.
+
+**Acceptance criteria:**
+- [ ] With `fake_ai`, after answering, status is `ready` with Summary, Suggestions and (Job seekers only) before-scores stored
+- [ ] Answering when not `asking` → 409; more than 2 answers → 422
+- [ ] A failing `build_profile` still ends in `ready` with a form-based Summary
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_answers.py -q`
+
+**Dependencies:** Task 5 (Task 7 and Task 14 through their contracts only)
+
+**Files likely touched:**
+- `app/join.py`
+- `tests/test_answers.py`
+
+**Estimated scope:** Medium
+
+## Task 13: Suggestions and Profile score (Lane F)
+
+**Description:**
+- `GET /api/me/profile` returns:
+  - my Suggestions (id, field, text, state, points);
+  - for Job seekers, one score per job ad: job ad id, title (the first line of the ad), before, after;
+  - a `no_job_ads` flag when there are none yet.
+- A pure `after_scores(before, suggestions)` adds the points of accepted Suggestions, capped at 100.
+- `POST /api/me/suggestions/{id}/accept` and `/ignore` work only on my own Suggestions and return the new scores.
+- Accepting updates my Summary right away: headline and about are replaced; skills and experience are appended.
+
+**Acceptance criteria:**
+- [ ] `after_scores`: accepted points add, ignored ones don't, capped at 100 (unit test)
+- [ ] Accepting a headline Suggestion changes the headline on my Person card
+- [ ] Someone else's Suggestion → 404
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_profile.py -q`
+
+**Dependencies:** Tasks 3, 10
+
+**Files likely touched:**
+- `app/profile.py`
+- `tests/test_profile.py`
+
+**Estimated scope:** Medium
+
+## Task 14: Matches and Icebreakers (Lane G)
+
+**Description:** `recompute_matches(event_id)` loads every `ready` person in the event with `ready_briefs` and calls `coach.pick_matches` for each real (non-Sample) person, all at once with `asyncio.gather(..., return_exceptions=True)`. For each success it replaces that person's match rows (rank, reason, Icebreaker); a failure keeps their old Matches and is logged. Add a `ponytail:` comment: two runs at once means the last write wins, which is fine at about 20 people.
+
+**Acceptance criteria:**
+- [ ] With `fake_ai`, every ready real person gets ≤ 3 match rows, and Sample people get none
+- [ ] One failing `pick_matches` call doesn't affect the others
+- [ ] Running twice replaces rows instead of duplicating them
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_matching.py -q`
+
+**Dependencies:** Task 3 (Task 7 through its contract)
+
+**Files likely touched:**
+- `app/matching.py`
+- `tests/test_matching.py`
+
+**Estimated scope:** Small
+
+## Task 15: Notes (Lane H)
+
+**Description:** `POST /api/people/{person_id}/notes` takes 1–500 characters. The recipient must be in my event and can't be me. It stores the Note and returns 201. Unread counts and reading are already in Task 10; this task proves the whole exchange works.
+
+**Acceptance criteria:**
+- [ ] Sending a Note raises the recipient's unread count on the map, and opening my card clears it
+- [ ] Sending to myself or to someone in another event, or with empty or > 500-character text → 4xx
+- [ ] Notes show on both people's cards in order
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_notes.py -q`
+
+**Dependencies:** Task 10
+
+**Files likely touched:**
+- `app/notes.py`
+- `tests/test_notes.py`
+
+**Estimated scope:** Small
+
+## Checkpoint 2: after Phase 2
+- [ ] All 4 lanes merged; `.venv\Scripts\python -m pytest -q` passes
+- [ ] By hand with fake AI: join → answers → profile score → accept → map → card → Note works
+- [ ] Review with you before integration
+
+---
+
+## Phase 3: integration (one agent)
+
+## Task 16: Demo-flow test with fakes
+
+**Description:** One test, `tests/test_demo_flow.py`, plays the 6 demo steps from SPEC.md section 9 against a freshly seeded database with `fake_ai`:
+1. Hans joins with `linkedin.com/in/hans`;
+2. he answers 2 questions;
+3. his profile shows a score for Anna's job ad, he accepts every Suggestion, and after is higher than before;
+4. his map shows Anna at rank 1;
+5. Anna's card has an Icebreaker, and Hans sends its Note draft;
+6. Anna (dev-login) sees 1 unread Note.
+
+**Acceptance criteria:**
+- [ ] All 6 demo steps pass in one test
+- [ ] The test runs in under 5 seconds
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_demo_flow.py -q`
+
+**Dependencies:** Tasks 12–15
+
+**Files likely touched:**
+- `tests/test_demo_flow.py`
+
+**Estimated scope:** Small
+
+## Task 17: Real-AI smoke run and prompt tuning
+
+**Description:** Run `scripts/smoke_ai.py` against the seeded data with the real key, 5 times: the questions, profile and matches steps for Hans. Print each step's time and whether Anna is #1. Tune the prompts in `coach.py` until the criteria below hold.
+
+**Acceptance criteria:**
+- [ ] All 3 steps succeed against the real API in every run
+- [ ] Anna is Hans's #1 Match in 5 of 5 runs
+- [ ] Step times are written into plan.md; if the questions step takes over 3 s, switch to a faster model or lower effort
+
+**Verification:**
+- [ ] Manual check: `.venv\Scripts\python scripts\smoke_ai.py --runs 5`
+
+**Dependencies:** Task 16
+
+**Files likely touched:**
+- `app/coach.py`, `scripts/smoke_ai.py`
+
+**Estimated scope:** Small
+
+## Task 18: Deploy setup and rehearsal checklist
+
+**Description:** Configure a host with HTTPS, no sleeping and a persistent disk:
+- start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT`;
+- `DB_PATH` on the persistent disk;
+- `DEV_LOGIN=1` and `MOCK_SCRAPE_SECONDS=15` for the demo;
+- `/api/health` as the health check.
+
+Run `seed.py` on the server. Write a short `README.md`: how to run locally, how to deploy, and the rehearsal steps (seed, dev-login Anna's phone, run the demo, `reset`).
+
+**Acceptance criteria:**
+- [ ] The deployed HTTPS URL answers `/api/health`
+- [ ] Data survives a restart: seed, restart, and the people are still there
+- [ ] The README rehearsal steps work start to finish
+
+**Verification:**
+- [ ] Manual check: `Invoke-RestMethod https://<your-host>/api/health`, then a restart test
+
+**Dependencies:** Task 17
+
+**Files likely touched:**
+- `README.md`, the host's config file (if it needs one)
+
+**Estimated scope:** Small
+
+## Checkpoint 3: demo-ready
+- [ ] `.venv\Scripts\python -m pytest -q` passes
+- [ ] The demo flow works on the deployed URL with real OpenAI
+- [ ] `reset` brings the demo back to its start
+
+---
+
+## Phase 4: Later feature, mocked events
+
+## Task 19: Event picks from mocked events
+
+**Description:**
+- **The mock:** `mocks/events.json` holds about 15 Munich events with an `in_days` offset (0–40) and categories. `scrapers.fetch_events(city, days=30)` turns the offsets into dates counted from today, so the file never goes stale, and returns only events in that city within the window. Mark it `# MOCK: replace with the daily Apify scrape; keep this signature`.
+- **The Coach:** `coach.pick_events` picks up to 5 events with a reason each, and drops ids that weren't in the list.
+- **The endpoint:** `GET /api/me/event-picks` works only when I'm `ready`, and uses my event's city.
+
+**Acceptance criteria:**
+- [ ] `fetch_events` returns only Munich events in the next 30 days (test with a fixed "today")
+- [ ] Picks contain only ids from the fetched list, at most 5, each with a reason
+- [ ] Not `ready` yet → 409
+
+**Verification:**
+- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_event_picks.py -q`
+- [ ] Manual check: the smoke script prints Hans's Event picks
+
+**Dependencies:** Tasks 7, 13
+
+**Files likely touched:**
+- `mocks/events.json`, `app/scrapers.py`, `app/coach.py`, `app/profile.py`
+- `tests/test_event_picks.py`
+
+**Estimated scope:** Medium
+
+## Checkpoint 4: complete
+- [ ] `.venv\Scripts\python -m pytest -q` passes
+- [ ] Hans sees Event picks; the demo still works unchanged
