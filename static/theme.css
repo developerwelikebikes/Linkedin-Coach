@@ -1,0 +1,373 @@
+/* LinkedIn Coach theme: "Signal".
+   The app as a small precise instrument: aluminium body, modules on a grid,
+   a black LCD screen, hardware keys, one signal-orange function key.
+   Load AFTER styles.css. It remaps styles.css variables and restyles the
+   existing classes, so no markup or JS has to change.
+   Source of truth: design/tokens.json. Guide: design/DESIGN.md.
+   Claude Design system: https://claude.ai/artifact/ELQWT1qFatuBEJ9fW1jH9F */
+
+/* Fonts (SIL OFL) are self-hosted: no Google Fonts request, because of
+   German GDPR rulings. Put the files in static/fonts/ (see DESIGN.md).
+   Until then: Helvetica Neue / Arial and the system mono. */
+@font-face { font-family: "Geist"; src: url("fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Doto"; src: url("fonts/Doto-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+
+/* ---------- tokens ---------- */
+
+:root {
+  /* the device */
+  --lc-surface: #ecebe6;        /* aluminium body */
+  --lc-panel: #e0dfd9;          /* module plates */
+  --lc-key: #f7f7f4;            /* raised key faces, inputs, cards */
+  --lc-ink: #111111;            /* every outline and letter, 15.9:1 */
+  --lc-ink-muted: #55554f;      /* labels, 6.3:1 */
+  --lc-line: #111111;
+  --lc-line-soft: #c8c7c0;
+
+  /* signal orange: the ONE function key per screen (Munich's #ff5f00) */
+  --lc-signal: #ff5f00;
+  --lc-on-signal: #111111;      /* 6.2:1 */
+  --lc-signal-ink: #b83f00;     /* orange text on aluminium, 4.7:1 */
+
+  /* the LCD */
+  --lc-screen: #0e0e0e;
+  --lc-screen-ink: #f2f2ee;     /* 17:1 */
+  --lc-screen-muted: #9a9a94;   /* 6.8:1 */
+  --lc-screen-off: #2a2a28;     /* unlit meter segment */
+
+  /* intents: LED colour + letter (H J P N), never colour alone */
+  --lc-intent-recruiter: #d7261e;
+  --lc-intent-jobseeker: #1f5fd0;
+  --lc-intent-partner: #7a4fd6;
+  --lc-intent-networker: #267a4b;
+
+  --lc-overlay: rgba(14, 14, 14, 0.72);
+
+  /* type */
+  --lc-sans: "Geist", "Helvetica Neue", Arial, sans-serif;
+  --lc-mono: "Geist Mono", ui-monospace, Menlo, monospace;
+  --lc-dot: "Doto", "Geist Mono", ui-monospace, monospace;
+  --lc-display-xl: clamp(44px, 7vw, 72px);
+  --lc-display-l: clamp(34px, 4.5vw, 48px);
+  --lc-display-m: clamp(24px, 2.6vw, 28px);
+  --lc-track-label: 0.08em;
+
+  /* space, radius */
+  --lc-space-1: 4px;  --lc-space-2: 8px;  --lc-space-3: 12px; --lc-space-4: 16px;
+  --lc-space-5: 24px; --lc-space-6: 40px; --lc-space-7: 64px; --lc-space-8: 96px;
+  --lc-radius-sm: 4px;
+  --lc-radius-key: 10px;
+  --lc-radius-module: 18px;
+  --lc-radius-full: 9999px;
+
+  /* remap the variables styles.css already uses */
+  --bg: var(--lc-surface);
+  --surface: var(--lc-key);
+  --ink: var(--lc-ink);
+  --muted: var(--lc-ink-muted);
+  --line: var(--lc-line-soft);
+  --brand: var(--lc-signal);
+  --brand-ink: var(--lc-on-signal);
+  --brand-soft: var(--lc-panel);
+  --recruiter: var(--lc-intent-recruiter);
+  --job_seeker: var(--lc-intent-jobseeker);
+  --partner_seeker: var(--lc-intent-partner);
+  --networker: var(--lc-intent-networker);
+  --radius: var(--lc-radius-key);
+  --shadow: none;
+  --font: var(--lc-sans);
+}
+
+/* Opt-in "Screen" theme (black device): <html data-theme="dark"> */
+[data-theme="dark"] {
+  --lc-surface: #0e0e0e;
+  --lc-panel: #1a1a19;
+  --lc-key: #242422;
+  --lc-ink: #f2f2ee;
+  --lc-ink-muted: #9a9a94;
+  --lc-line: #f2f2ee;
+  --lc-line-soft: #33332f;
+  --lc-signal-ink: #ff8a3d;
+  --lc-screen: #000000;
+  --lc-intent-recruiter: #ff6b5c;
+  --lc-intent-jobseeker: #7fa8ff;
+  --lc-intent-partner: #b99bff;
+  --lc-intent-networker: #5fcf8c;
+}
+
+/* ---------- base ---------- */
+
+body { font-family: var(--lc-sans); font-size: 16px; background: var(--lc-surface); color: var(--lc-ink); }
+:focus-visible { outline: 2px solid var(--lc-signal); outline-offset: 3px; }
+
+/* Headlines: lowercase, tight, ending in a full stop (write the copy that way). */
+h1 { font-size: var(--lc-display-m); font-weight: 500; line-height: 0.95; letter-spacing: -0.045em; text-transform: lowercase; margin-bottom: var(--lc-space-4); }
+h2 { font-size: 22px; font-weight: 500; letter-spacing: -0.03em; text-transform: lowercase; }
+h3 { font-family: var(--lc-mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: var(--lc-track-label); color: var(--lc-ink-muted); }
+.lead { font-size: 18px; line-height: 1.4; color: var(--lc-ink); letter-spacing: -0.01em; }
+
+/* New helpers (optional in markup) */
+.lc-label { font-family: var(--lc-mono); font-size: 11px; font-weight: 500; letter-spacing: var(--lc-track-label); text-transform: uppercase; color: var(--lc-ink-muted); }
+.lc-index { font-family: var(--lc-mono); font-size: 11px; letter-spacing: var(--lc-track-label); text-transform: uppercase; color: var(--lc-ink-muted); display: flex; gap: var(--lc-space-3); border-top: 1px solid var(--lc-line); padding-top: var(--lc-space-2); margin: var(--lc-space-6) 0 var(--lc-space-3); }
+.lc-display { font-size: var(--lc-display-xl); font-weight: 500; line-height: 0.92; letter-spacing: -0.05em; margin: 0; }
+.lc-display .o { color: var(--lc-signal-ink); }
+.lc-screen { background: var(--lc-screen); color: var(--lc-screen-ink); border-radius: var(--lc-radius-module); padding: var(--lc-space-4); }
+.lc-screen .lc-label, .lc-screen h3 { color: var(--lc-screen-muted); }
+.lc-readout { font-family: var(--lc-dot); font-weight: 700; font-size: 88px; line-height: 0.9; }
+.lc-coach-by { font-family: var(--lc-mono); font-size: 11px; font-weight: 500; letter-spacing: var(--lc-track-label); text-transform: uppercase; color: var(--lc-screen-muted); }
+.lc-coach-note { font-family: var(--lc-mono); font-size: 11px; letter-spacing: var(--lc-track-label); text-transform: uppercase; color: var(--lc-screen-muted); }
+
+/* ---------- brand row ---------- */
+
+.brand { color: var(--lc-ink); font-family: var(--lc-mono); font-weight: 500; text-transform: uppercase; letter-spacing: var(--lc-track-label); font-size: 11px; }
+.brand .logo { border-radius: var(--lc-radius-full); background: var(--lc-signal); color: var(--lc-on-signal); font-family: var(--lc-mono); border: 1px solid var(--lc-line); }
+.brand .event { color: var(--lc-ink-muted); }
+
+/* ---------- surfaces: modules and keys ---------- */
+
+.card { background: var(--lc-panel); border-radius: var(--lc-radius-module); box-shadow: none; border: 0; }
+.input, textarea.input { background: var(--lc-key); border: 1px solid var(--lc-line); border-radius: var(--lc-radius-key); color: var(--lc-ink); }
+.input:focus { border-color: var(--lc-line); box-shadow: 0 0 0 2px var(--lc-signal); }
+.field > .label { font-family: var(--lc-mono); font-weight: 500; text-transform: uppercase; letter-spacing: var(--lc-track-label); font-size: 11px; color: var(--lc-ink-muted); }
+.field .hint { text-transform: none; letter-spacing: 0; }
+.consent { accent-color: var(--lc-signal); }
+
+/* chips: small keys */
+.chip-toggle span { background: var(--lc-key); border: 1px solid var(--lc-line); border-bottom-width: 3px; border-radius: var(--lc-radius-key); font-size: 14px; font-weight: 500; text-transform: lowercase; padding: 6px 12px; }
+.chip-toggle input:checked + span { background: var(--lc-panel); color: var(--lc-ink); border-color: var(--lc-line); border-bottom-width: 1px; transform: translateY(2px); box-shadow: inset 0 0 0 1px var(--lc-line); font-weight: 500; }
+
+/* intent options: keys with an LED */
+.intent-option .box { background: var(--lc-key); border: 1px solid var(--lc-line); border-bottom-width: 3px; border-radius: var(--lc-radius-key); position: relative; }
+.intent-option .box::after { content: ""; position: absolute; top: 12px; right: 12px; width: 10px; height: 10px; border-radius: var(--lc-radius-full); background: var(--c); }
+.intent-option .t { font-weight: 500; text-transform: lowercase; font-size: 14px; }
+.intent-option input:checked + .box { background: var(--lc-panel); border-color: var(--lc-line); border-bottom-width: 1px; transform: translateY(2px); box-shadow: inset 0 0 0 1px var(--lc-line); }
+.intent-option input:checked + .box::after { box-shadow: 0 0 0 3px var(--lc-panel), 0 0 0 4px var(--c); }
+
+/* ---------- buttons: hardware keys ---------- */
+
+.btn { background: var(--lc-key); color: var(--lc-ink); border: 1px solid var(--lc-line); border-bottom-width: 3px; border-radius: var(--lc-radius-key);
+  font-weight: 500; text-transform: lowercase; min-height: 48px; padding: 10px 20px; box-shadow: none; }
+.btn:active:not(:disabled) { border-bottom-width: 1px; transform: translateY(2px); }
+.btn:not(.ghost):not(.quiet):not(.small) { background: var(--lc-signal); color: var(--lc-on-signal); }   /* the primary = the function key */
+.btn.ghost { background: transparent; color: var(--lc-ink); box-shadow: none; border-bottom-width: 1px; }
+.btn.quiet { background: var(--lc-panel); border-color: var(--lc-line-soft); border-bottom-width: 1px; }
+.btn.small { min-height: 36px; padding: 6px 14px; font-size: 14px; }
+.link { color: var(--lc-signal-ink); font-family: var(--lc-mono); font-size: 12px; text-transform: uppercase; letter-spacing: var(--lc-track-label); }
+
+/* ---------- coach / voice: the LCD ---------- */
+
+.coach-wait { background: var(--lc-screen); color: var(--lc-screen-ink); border-radius: var(--lc-radius-module); text-align: left; }
+.coach-wait .mic-label, .coach-wait p:not(.question) { color: var(--lc-screen-muted); }
+.question { font-size: 24px; font-weight: 400; line-height: 1.25; letter-spacing: -0.01em; text-transform: lowercase; }
+.steps { gap: 4px; }
+.steps i { flex: 0 0 24px; height: 4px; border-radius: 2px; background: var(--lc-screen-off); }
+.steps i.on { background: var(--lc-signal); }
+.spinner { border-color: var(--lc-screen-off); border-top-color: var(--lc-signal); }
+.mic-label { font-family: var(--lc-mono); font-size: 11px; text-transform: uppercase; letter-spacing: var(--lc-track-label); }
+
+/* ---------- the vinyl mic ----------
+   Hooks the app already sets: .mic, .mic.rec (listening), .mic:disabled (transcribing).
+   Idle:        a black record with grooves and an orange label, tonearm parked.
+   .rec:        the record spins at 33 1/3 rpm (1.8 s a turn), the tonearm swings on,
+                a REC light blinks, an orange ring pulses out, a level meter dances.
+   :disabled:   the record slows to a stop while the words are processed.
+   Grooves are symmetric, so they look still; the label carries a mark that shows the spin. */
+
+.mic-wrap { position: relative; }
+.mic {
+  position: relative; width: 136px; height: 136px; font-size: 0; color: transparent;
+  border: 1px solid var(--lc-line); border-radius: var(--lc-radius-full);
+  background:
+    conic-gradient(from 210deg, transparent 0 8%, rgba(255, 255, 255, 0.10) 12%, transparent 16% 58%, rgba(255, 255, 255, 0.07) 62%, transparent 66%),
+    repeating-radial-gradient(circle, #141414 0 2px, #222220 2px 3px),
+    #111111;
+  box-shadow: 0 0 0 0 rgba(255, 95, 0, 0);
+  animation: none;
+  transition: transform 0.15s ease;
+}
+.mic:active:not(:disabled) { transform: scale(0.97); }
+/* the label: orange centre with a black index mark, plus the spindle hole */
+.mic::before {
+  content: ""; position: absolute; inset: 31%; border-radius: var(--lc-radius-full);
+  background:
+    radial-gradient(circle, var(--lc-surface) 0 9%, transparent 10%),
+    linear-gradient(var(--lc-ink), var(--lc-ink)) 50% 8% / 3px 26% no-repeat,
+    radial-gradient(circle, transparent 0 78%, rgba(0, 0, 0, 0.18) 80% 84%, transparent 85%),
+    var(--lc-signal);
+  box-shadow: 0 0 0 1px #000000;
+}
+/* a faint scratch on the vinyl, so the spin reads even at a glance */
+.mic::after {
+  content: ""; position: absolute; inset: 6%; border-radius: var(--lc-radius-full);
+  background: conic-gradient(from 40deg, transparent 0 3%, rgba(255, 255, 255, 0.16) 3.4%, transparent 4%);
+  -webkit-mask: radial-gradient(circle, transparent 0 46%, #000000 47%); mask: radial-gradient(circle, transparent 0 46%, #000000 47%);
+}
+.mic.rec::before, .mic.rec::after { animation: lc-spin 1.8s linear infinite; }
+.mic.rec { background:
+    conic-gradient(from 210deg, transparent 0 8%, rgba(255, 255, 255, 0.10) 12%, transparent 16% 58%, rgba(255, 255, 255, 0.07) 62%, transparent 66%),
+    repeating-radial-gradient(circle, #141414 0 2px, #222220 2px 3px), #111111;
+  animation: lc-ring 1.6s ease-out infinite; }
+.mic:disabled { opacity: 1; cursor: progress; }
+.mic:disabled::before, .mic:disabled::after { animation: lc-spin 1.8s cubic-bezier(0.2, 0.6, 0.3, 1) 1 forwards; }
+
+/* the tonearm: parked beside the record, swings on while recording */
+.mic-wrap::before {
+  content: ""; position: absolute; z-index: 2; top: 0; left: calc(50% + 76px);
+  width: 6px; height: 92px; border-radius: 3px; background: var(--lc-ink);
+  box-shadow: inset 0 -16px 0 var(--lc-ink-muted);
+  transform-origin: 3px 6px; transform: rotate(-6deg);
+  transition: transform 0.45s cubic-bezier(0.3, 1.4, 0.5, 1);
+  pointer-events: none;
+}
+.mic-wrap:has(.mic.rec)::before { transform: rotate(31deg); }
+.mic-wrap:has(.mic:disabled)::before { transform: rotate(-6deg); transition-duration: 0.6s; }
+.coach-wait .mic-wrap::before { background: var(--lc-screen-ink); box-shadow: inset 0 -16px 0 var(--lc-screen-muted); }
+
+/* REC light, top-left of the record */
+.mic-wrap::after {
+  content: "● rec"; position: absolute; top: 4px; right: calc(50% + 78px);
+  font-family: var(--lc-mono); font-size: 11px; font-weight: 500; letter-spacing: var(--lc-track-label); text-transform: uppercase;
+  color: var(--lc-intent-recruiter); opacity: 0; transition: opacity 0.2s;
+}
+.mic-wrap:has(.mic.rec)::after { opacity: 1; animation: lc-blink 1s steps(2, start) infinite; }
+.coach-wait .mic-wrap::after { color: #ff6b5c; }
+
+/* level meter under the record while listening: 9 bars that bounce */
+.mic-wrap:has(.mic.rec) .mic-label::before {
+  content: ""; display: block; width: 72px; height: 14px; margin: 0 auto 8px;
+  background: repeating-linear-gradient(90deg, var(--lc-signal) 0 4px, transparent 4px 8px);
+  -webkit-mask: linear-gradient(90deg, #000 0 100%); mask: linear-gradient(90deg, #000 0 100%);
+  transform-origin: bottom; animation: lc-level 0.42s ease-in-out infinite alternate;
+}
+.mic-wrap:has(.mic.rec) .mic-label { color: var(--lc-signal-ink); }
+.coach-wait .mic-wrap:has(.mic.rec) .mic-label { color: var(--lc-signal); }
+
+@keyframes lc-spin { to { transform: rotate(360deg); } }
+@keyframes lc-ring {
+  0%   { box-shadow: 0 0 0 0 rgba(255, 95, 0, 0.55); }
+  100% { box-shadow: 0 0 0 22px rgba(255, 95, 0, 0); }
+}
+@keyframes lc-blink { to { opacity: 0.15; } }
+@keyframes lc-level {
+  0%   { transform: scaleY(0.35); clip-path: polygon(0 60%, 11% 20%, 22% 70%, 33% 0, 44% 50%, 55% 10%, 66% 65%, 77% 25%, 88% 55%, 100% 30%, 100% 100%, 0 100%); }
+  100% { transform: scaleY(1);    clip-path: polygon(0 20%, 11% 65%, 22% 5%, 33% 55%, 44% 15%, 55% 70%, 66% 0, 77% 60%, 88% 10%, 100% 50%, 100% 100%, 0 100%); }
+}
+
+/* ---------- home ---------- */
+
+.topbar { background: var(--lc-surface); color: var(--lc-ink); backdrop-filter: none; border-bottom: 1px solid var(--lc-line); }
+.topbar .who { font-family: var(--lc-mono); text-transform: uppercase; letter-spacing: var(--lc-track-label); font-size: 11px; color: var(--lc-ink); }
+.topbar .who::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: var(--lc-radius-full); background: var(--lc-signal); margin-right: 8px; }
+.menu { background: var(--lc-key); border: 1px solid var(--lc-line); border-radius: var(--lc-radius-key); box-shadow: none; }
+.menu button { border-radius: var(--lc-radius-sm); }
+.menu button:hover { background: var(--lc-panel); }
+.tabs { gap: 4px; padding-bottom: 4px; }
+.tab { background: var(--lc-key); border: 1px solid var(--lc-line); border-bottom-width: 3px; border-radius: var(--lc-radius-key); font-family: var(--lc-mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: var(--lc-track-label); color: var(--lc-ink); }
+.tab[aria-selected="true"] { background: var(--lc-ink); color: var(--lc-surface); border-bottom-width: 1px; transform: translateY(2px); box-shadow: none; }
+.note-banner { background: var(--lc-screen); color: var(--lc-screen-ink); border-radius: var(--lc-radius-key); }
+
+/* people map: a radar on a module; you are the orange knob */
+.map-card { background: var(--lc-panel); border-radius: var(--lc-radius-module); border: 0; }
+.map-svg .ring { stroke: var(--lc-line-soft); stroke-dasharray: none; stroke-width: 1; }
+.map-svg .dot circle.bg { stroke: var(--lc-panel); stroke-width: 2; }
+.map-svg .me circle.bg { fill: var(--lc-signal); stroke: var(--lc-line); stroke-width: 1; }
+.map-svg .dot text.name { font-family: var(--lc-mono); font-size: 10px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
+.map-head small, .legend { font-family: var(--lc-mono); text-transform: uppercase; letter-spacing: var(--lc-track-label); font-size: 11px; }
+
+.match-row { background: var(--lc-key); border: 1px solid var(--lc-line); border-bottom-width: 3px; border-radius: var(--lc-radius-key); box-shadow: none; }
+.match-row .rank { font-family: var(--lc-dot); font-weight: 700; font-size: 26px; color: var(--lc-ink); width: 40px; }
+.match-row .why { font-family: var(--lc-mono); font-size: 12px; }
+.avatar { border: 1px solid var(--lc-line); font-family: var(--lc-mono); font-size: 13px; }
+
+/* profile scores: the best one is the LCD readout */
+.score { background: var(--lc-key); border: 1px solid var(--lc-line); border-radius: var(--lc-radius-key); }
+.score .num { font-family: var(--lc-dot); font-weight: 700; font-size: 48px; letter-spacing: 0.02em; }
+.score .num small { font-family: var(--lc-mono); font-size: 11px; letter-spacing: var(--lc-track-label); }
+.score .job { font-family: var(--lc-mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: var(--lc-track-label); }
+.score .from { font-family: var(--lc-mono); font-size: 12px; }
+.score .bar { height: 6px; border-radius: 2px; background: var(--lc-line-soft); }
+.score .bar i { background: var(--lc-ink); border-radius: 2px; }
+.score.best { background: var(--lc-screen); color: var(--lc-screen-ink); border-color: var(--lc-screen); border-radius: var(--lc-radius-module); }
+.score.best .from, .score.best .num small { color: var(--lc-screen-muted); }
+.score.best .up { color: var(--lc-signal); }
+.score.best .bar { background: var(--lc-screen-off); }
+.score.best .bar i { background: var(--lc-signal); }
+
+.sugg { background: var(--lc-key); border: 1px solid var(--lc-line); border-radius: var(--lc-radius-key); }
+.sugg .field-tag { background: transparent; color: var(--lc-ink-muted); font-family: var(--lc-mono); font-weight: 500; letter-spacing: var(--lc-track-label); padding: 0; }
+.sugg .field-tag::before { content: "▸ "; color: var(--lc-signal-ink); }
+.sugg .pts span { background: transparent; border: 1px solid var(--lc-intent-networker); color: var(--lc-intent-networker); border-radius: var(--lc-radius-sm); font-family: var(--lc-mono); }
+.sugg.accepted { background: var(--lc-panel); border-color: var(--lc-intent-networker); }
+
+/* ---------- person sheet ---------- */
+
+.backdrop { background: var(--lc-overlay); }
+.sheet { background: var(--lc-surface); border-radius: var(--lc-radius-module) var(--lc-radius-module) 0 0; box-shadow: 0 0 0 1px var(--lc-line); }
+.sheet .grab { background: var(--lc-ink); height: 3px; }
+.sheet .close { background: var(--lc-key); border: 1px solid var(--lc-line); border-radius: var(--lc-radius-full); }
+.person-head .name { font-size: 28px; font-weight: 500; letter-spacing: -0.04em; text-transform: lowercase; line-height: 1; }
+.person-head .sub { font-family: var(--lc-mono); font-size: 12px; }
+.badges { gap: 4px; }
+.badge { background: var(--lc-key); border: 1px solid var(--lc-line); border-radius: var(--lc-radius-sm); font-family: var(--lc-mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: var(--lc-track-label); color: var(--lc-ink); }
+.badge.intent { background: var(--c); color: #ffffff; border-color: var(--c); }
+.badge.sample { background: transparent; color: var(--lc-ink-muted); border-style: dashed; }
+.section { border-top: 1px solid var(--lc-line); }
+.interests span { background: var(--lc-key); color: var(--lc-ink); border: 1px solid var(--lc-line); border-radius: var(--lc-radius-sm); font-family: var(--lc-mono); font-size: 12px; }
+.jobad { background: var(--lc-key); border: 1px solid var(--lc-line); border-left: 4px solid var(--lc-intent-recruiter); border-radius: var(--lc-radius-sm); }
+.match-box { background: var(--lc-screen); color: var(--lc-screen-ink); border-radius: var(--lc-radius-module); }
+.match-box .top { color: var(--lc-signal); font-family: var(--lc-mono); font-size: 11px; font-weight: 500; letter-spacing: var(--lc-track-label); text-transform: uppercase; }
+.bubble { border-radius: var(--lc-radius-key); border: 1px solid var(--lc-line); }
+.bubble.mine { background: var(--lc-signal); color: var(--lc-on-signal); border-bottom-right-radius: var(--lc-radius-sm); }
+.bubble.theirs { background: var(--lc-key); border-bottom-left-radius: var(--lc-radius-sm); }
+.bubble time { font-family: var(--lc-mono); }
+
+#toast { background: var(--lc-screen); color: var(--lc-screen-ink); border-radius: var(--lc-radius-key); font-family: var(--lc-mono); font-size: 12px; text-transform: uppercase; letter-spacing: var(--lc-track-label); }
+
+/* ---------- side keys: persistent actions docked right ---------- */
+
+.lc-sidetabs { position: fixed; right: var(--lc-space-4); bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 25; display: flex; gap: var(--lc-space-2); }
+.lc-sidetab { font: inherit; font-size: 14px; font-weight: 500; text-transform: lowercase; background: var(--lc-key); color: var(--lc-ink);
+  border: 1px solid var(--lc-line); border-bottom-width: 3px; border-radius: var(--lc-radius-key); padding: 10px 16px; cursor: pointer; }
+.lc-sidetab:active { border-bottom-width: 1px; transform: translateY(2px); }
+.lc-sidetab.is-river, .lc-sidetab.is-signal { background: var(--lc-signal); color: var(--lc-on-signal); }
+
+/* ---------- small device effects ----------
+   All motion stops under prefers-reduced-motion (styles.css turns animations off globally). */
+
+/* the live LED breathes */
+.topbar .who::before, .lc-status .led { animation: lc-breathe 2.4s ease-in-out infinite; }
+@keyframes lc-breathe { 50% { opacity: 0.35; } }
+
+/* the LCD powers on: a short flicker and one scanline sweep when a screen appears */
+.coach-wait, .match-box, .score.best { position: relative; overflow: hidden; animation: lc-boot 0.5s steps(6, end) both; }
+.coach-wait::after, .match-box::after, .score.best::after {
+  content: ""; position: absolute; left: 0; right: 0; top: -20%; height: 20%; pointer-events: none;
+  background: linear-gradient(rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0));
+  animation: lc-scan 0.9s ease-out 0.15s both;
+}
+@keyframes lc-boot { 0% { opacity: 0; } 30% { opacity: 0.8; } 45% { opacity: 0.3; } 100% { opacity: 1; } }
+@keyframes lc-scan { from { top: -20%; } to { top: 110%; } }
+
+/* your 3 people are dealt in, one after another */
+.matches-list .match-row { animation: lc-deal 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+.matches-list .match-row:nth-child(2) { animation-delay: 0.08s; }
+.matches-list .match-row:nth-child(3) { animation-delay: 0.16s; }
+@keyframes lc-deal { from { opacity: 0; transform: translateY(10px); } }
+
+/* an accepted suggestion: the score bar fills with a short orange flash at its tip */
+.score .bar i { position: relative; transition: width 0.8s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.score.best .bar i::after { content: ""; position: absolute; right: 0; top: -2px; bottom: -2px; width: 3px; background: var(--lc-screen-ink); animation: lc-breathe 1.2s ease-in-out infinite; }
+
+/* Phone: the side keys become a docked key row with its own plate, so they never cover content. */
+@media (max-width: 959px) {
+  body:has(.lc-sidetabs) { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .lc-sidetabs { left: 0; right: 0; bottom: 0; padding: var(--lc-space-2) var(--lc-space-4) calc(var(--lc-space-2) + env(safe-area-inset-bottom));
+    background: var(--lc-surface); border-top: 1px solid var(--lc-line); }
+  .lc-sidetab { flex: 1; }
+}
+
+@media (min-width: 960px) {
+  h1 { font-size: var(--lc-display-l); }
+  .sheet { border-radius: var(--lc-radius-module) 0 0 var(--lc-radius-module); }
+}
