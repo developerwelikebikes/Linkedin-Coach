@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Cookie, HTTPException
+from fastapi import Cookie, HTTPException, Response
 
 from app.models import JobAdScore, PersonBrief, Summary
 
@@ -175,6 +175,11 @@ def ready_briefs(data: dict, event_id: int) -> list[PersonBrief]:
 
 
 # ---------- the logged-in person ----------
+
+
+def set_login_cookie(response: Response, token: str) -> None:
+    # A lifetime, so a phone remembers you after the browser closes. Data is gone 24 h after the event anyway.
+    response.set_cookie("token", token, max_age=7 * 24 * 3600, httponly=True, samesite="lax")
 
 
 def current_person(token: str | None = Cookie(default=None)) -> dict:

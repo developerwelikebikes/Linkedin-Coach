@@ -41,6 +41,7 @@ def test_map_lists_ready_people_of_my_event_with_my_ranks_and_unread_count(clien
     assert {p["name"]: p["match_rank"] for p in body["people"]} == {"Hans": None, "Anna": 1, "Sam": None}
     assert next(p for p in body["people"] if p["name"] == "Sam")["is_sample"] is True
     assert body["unread_notes"] == 2
+    assert body["unread_from"] == [{"id": ids["Sam"]["id"], "name": "Sam"}, {"id": ids["Anna"]["id"], "name": "Anna"}]
     assert client.get("/api/events/2/map").status_code == 404
 
 

@@ -114,6 +114,16 @@ def test_failing_questions_step_uses_fallback_questions(client, monkeypatch):
     assert me["questions"] == join.FALLBACK_QUESTIONS
 
 
+def test_no_questions_from_the_coach_gives_one_default_question(client, monkeypatch):
+    async def none_needed(form, profile):
+        return []
+
+    monkeypatch.setattr(coach, "ask_questions", none_needed)
+    make_event()
+    client.post("/api/events/1/join", json=HANS)
+    assert client.get("/api/me").json()["questions"] == [join.NO_QUESTIONS_DEFAULT]
+
+
 def test_person_who_left_meanwhile_is_not_recreated(client):
     make_event()
     asyncio.run(join.get_to_know(42, JoinForm(**HANS)))

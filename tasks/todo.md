@@ -132,7 +132,7 @@ Rules for every lane:
 
 ## Task 5: Join flow (Lane A)
 
-**Description:** `POST /api/events/{event_id}/join` validates the `JoinForm`: a job ad is required for Recruiters only, consent must be true, and the event must exist and not have ended. It creates the person with status `scraping`, sets the `token` cookie, and starts a background task: scrape (cut off after 30 s, then continue without) → store the profile → `coach.ask_questions` (on any error, use 2 fixed fallback questions) → store the questions → status `asking`. `GET /api/me` returns my id, name, Intent, status, and my questions once there are any.
+**Description:** `POST /api/events/{event_id}/join` validates the `JoinForm`: a job ad is required for Recruiters only, consent must be true, and the event must exist and not have ended. It creates the person with status `scraping`, sets the `token` cookie, and starts a background task: scrape (cut off after 30 s, then continue without) → store the profile → `coach.ask_questions` (on any error, use 2 fixed fallback questions; if it returns none, ask "What are you currently building?") → store the questions → status `asking`. `GET /api/me` returns my id, name, Intent, status, and my questions once there are any.
 
 **Acceptance criteria:**
 - [ ] With `fake_ai`, joining sets the cookie, and `GET /api/me` shows `asking` with at most 2 questions
@@ -243,7 +243,7 @@ Anna must be the **only** Recruiter whose job ad fits a bike mechanic. `scripts/
 ## Task 10: People map and Person card (Lane D)
 
 **Description:**
-- `GET /api/events/{event_id}/map` (the frontend polls it every 3 s) returns my id, everyone in my event with status `ready` (id, name, Intent, Background, `is_sample`), my Matches' ranks, and my unread Notes count.
+- `GET /api/events/{event_id}/map` (the frontend polls it every 3 s) returns my id, everyone in my event with status `ready` (id, name, Intent, Background, `is_sample`), my Matches' ranks, my unread Notes count, and `unread_from` (each sender's id and name, newest first) for the "New note from Hans" badge.
 - `GET /api/people/{person_id}` returns the Person card:
   - **About them:** name, headline, company, Background, Intent, interests, what they look for, job ad if a Recruiter, `is_sample`;
   - the **Icebreaker** if they're my Match;
@@ -451,7 +451,7 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 - `DEV_LOGIN=1` and `MOCK_SCRAPE_SECONDS=15` for the demo;
 - `/api/health` as the health check.
 
-Run `seed.py` on the server. Write a short `README.md`: how to run locally, how to deploy, and the rehearsal steps (seed, dev-login Anna's phone, run the demo, `reset`).
+Run `seed.py` on the server. Write a short `README.md`: how to run locally, how to deploy, and the rehearsal steps (seed, dev-login Anna's phone, run the demo, `reset`). **Stop the server before running `seed.py` or `reset.py`, then start it again:** the server keeps the data in memory, so its next write would put the old data back.
 
 **Acceptance criteria:**
 - [ ] The deployed HTTPS URL answers `/api/health`

@@ -17,6 +17,8 @@ FALLBACK_QUESTIONS = [
     "What are you hoping to find at this event?",
     "What's something from your work that you're proud of?",
 ]
+# When the Coach thinks the profile already says enough, still ask one easy question.
+NO_QUESTIONS_DEFAULT = "What are you currently building?"
 
 
 def _ended(ends_at: str) -> bool:
@@ -47,7 +49,7 @@ def join(event_id: int, form: JoinForm, response: Response, background_tasks: Ba
             status="scraping",
         )
         person_id, token = person["id"], person["token"]
-    response.set_cookie("token", token, httponly=True, samesite="lax")
+    db.set_login_cookie(response, token)
     background_tasks.add_task(get_to_know, person_id, form)
     return {"id": person_id, "status": "scraping"}
 
@@ -76,7 +78,7 @@ async def get_to_know(person_id: int, form: JoinForm) -> None:
         person = db.person(data, person_id)
         if person is None:
             return
-        person["questions"] = list(questions)
+        person["questions"] = list(questions) or [NO_QUESTIONS_DEFAULT]
         person["status"] = "asking"
 
 

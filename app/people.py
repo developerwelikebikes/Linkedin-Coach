@@ -26,8 +26,11 @@ def people_map(event_id: int, me: dict = Depends(db.current_person)):
             for p in data["people"]
             if p["event_id"] == event_id and p["status"] == "ready"
         ]
-        unread = sum(1 for n in data["notes"] if n["to_id"] == me["id"] and n["read_at"] is None)
-    return {"me_id": me["id"], "people": people, "unread_notes": unread}
+        unread = [n for n in data["notes"] if n["to_id"] == me["id"] and n["read_at"] is None]
+        # Senders for the badge ("New note from Hans"), each once, newest first; tapping opens their card.
+        senders = list(dict.fromkeys(n["from_id"] for n in reversed(unread)))
+        unread_from = [{"id": pid, "name": p["name"]} for pid in senders if (p := db.person(data, pid))]
+    return {"me_id": me["id"], "people": people, "unread_notes": len(unread), "unread_from": unread_from}
 
 
 @router.get("/api/people/{person_id}")
@@ -72,5 +75,5 @@ def dev_login(token: str, response: Response):
         found = next((p["name"] for p in data["people"] if p["token"] == token), None)
     if found is None:
         raise HTTPException(status_code=404)
-    response.set_cookie("token", token, httponly=True, samesite="lax")
+    db.set_login_cookie(response, token)
     return {"ok": True, "name": found}
