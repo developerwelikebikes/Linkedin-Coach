@@ -1,5 +1,7 @@
 # TalentRoom
 
+An AI networking coach for in-person events. You say what brings you there and paste your LinkedIn link; a voice Coach asks two questions, scores your profile with concrete Suggestions, picks the Luma events worth your evening, and shows a live map of the people at the one you pick, with your best Matches closest and an icebreaker for each. For job seekers, recruiters, founders looking for a partner, and newcomers.
+
 FastAPI server and frontend for the hackathon demo in [SPEC.md](SPEC.md). One JSON file is the database; the Coach is OpenAI through LangChain; LinkedIn is read with Apify. Build plan and API list: [tasks/plan.md](tasks/plan.md).
 
 ## Run locally (PowerShell)
@@ -33,8 +35,9 @@ Then seed the demo event and start the server:
 
 Three files in `static/`, served by the same server at `/`: `index.html`, `app.css`, `app.js`. No framework and no build step; edit a file and reload.
 
-- `GET /api/me` decides the screen: Join form, "Reading your LinkedIn", the Coach's questions, then Home: the Profile tab (Suggestions and score), the Events tab to pick an event, and after the pick the People tab for that event.
-- The event picker lists public Luma events in a city (Apify with `APIFY_TOKEN`, about $0.08 per city per 6 hours; five example events without it). The seeded Claude Impact Lab is on top with its people.
+- `GET /api/me` decides the screen: Join form (only what brings you here, the LinkedIn link, and a job ad for recruiters; the name comes from LinkedIn, else "Guest"), "Reading your LinkedIn", the Coach's questions, then Home: the Profile tab (Suggestions and score), the Events tab to pick an event, and after the pick the People tab for that event.
+- The event picker lists public Luma events in a city (Apify with `APIFY_TOKEN`, two runs per city, the general feed and its AI / tech / climate feeds, at most $0.10 per city per 6 hours; five example events without it). The seeded Claude Impact Lab is on top with its people.
+- The map and cards show each person's LinkedIn photo, fetched by the server through `/api/photo/{id}` (only for people at your event), with initials when there is none.
 - Phone and laptop share the code. Under 900 px wide the Person card slides up from the bottom; above it, it slides in from the right.
 - The Coach's questions are one spoken conversation: one tap on Start, then hello, two questions with the words appearing live, goodbye. An answer ends when no new words come for 2 seconds, or on **Done**. If the live connection fails, each question falls back to tap-to-talk (the record deck) or typing.
 - To act as a seeded person, open their dev-login link, then open `/`.
@@ -61,6 +64,14 @@ Tests never call OpenAI or Apify. The real calls are checked by hand:
 5. Stop the server, run `.venv\Scripts\python scripts\reset.py` (removes everyone who joined live), start the server.
 
 Phones need HTTPS for the microphone, so rehearse on the deployed URL, not on `http://` over wifi.
+
+## Share a test link (Cloudflare quick tunnel)
+
+With the server running, this prints a public `https://….trycloudflare.com` address that forwards to it; HTTPS makes the microphone work on phones. The address changes each time, and works only while your computer is on.
+
+```powershell
+cloudflared tunnel --url http://127.0.0.1:8000
+```
 
 ## Deploy
 
