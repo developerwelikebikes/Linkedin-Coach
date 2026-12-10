@@ -432,11 +432,11 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 6. Anna (dev-login) sees 1 unread Note.
 
 **Acceptance criteria:**
-- [ ] All 6 demo steps pass in one test
-- [ ] The test runs in under 5 seconds
+- [x] All 6 demo steps pass in one test
+- [x] The test runs in under 5 seconds
 
 **Verification:**
-- [ ] Tests pass: `.venv\Scripts\python -m pytest tests\test_demo_flow.py -q`
+- [x] Tests pass: `.venv\Scripts\python -m pytest tests\test_demo_flow.py -q`
 
 **Dependencies:** Tasks 12–15
 

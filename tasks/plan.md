@@ -170,9 +170,9 @@ Depends(db.current_person) -> dict                              # a copy of my r
 
 ### Phase 3: integration (one agent)
 - [ ] Task 20: Real LinkedIn scraper (Apify), ported from Hans's PR #1 (code and tests done; the live run is open)
-- [ ] Task 16: Demo-flow test with fakes
+- [x] Task 16: Demo-flow test with fakes
 - [ ] Task 17: Real-AI smoke run and prompt tuning
-- [ ] Task 18: Deploy setup and rehearsal checklist
+- [ ] Task 18: Deploy setup and rehearsal checklist (README written; hosting provider still open)
 
 **Checkpoint 3:** the demo works with real OpenAI on the deployed HTTPS URL.
 
