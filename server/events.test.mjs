@@ -39,3 +39,10 @@ test("city names: local spellings map to Luma's, junk is refused", () => {
   assert.equal(cityName("berlin"), "Berlin");
   assert.equal(cityName("<script>"), null);
 });
+
+test("Luma links: any spelling gives the same event id, other sites are refused", async () => {
+  const { lumaSlug } = await import("./events.mjs");
+  assert.equal(lumaSlug("https://lu.ma/N2eesryj?tk=abc"), "n2eesryj");
+  assert.equal(lumaSlug("luma.com/n2eesryj"), "n2eesryj");
+  assert.equal(lumaSlug("https://example.com/n2eesryj"), null);
+});

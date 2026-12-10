@@ -15,6 +15,12 @@ const MAX_EVENTS = 80; // ~ $0.12 per city per 6 h at most
 // Luma's discover feed names (87 cities). Local spellings map to them.
 const ALIASES = { münchen: "Munich", munchen: "Munich", muenchen: "Munich", köln: "Cologne", koln: "Cologne", nürnberg: "Nuremberg",
   nurnberg: "Nuremberg", wien: "Vienna", zürich: "Zurich", zurich: "Zurich", frankfurt: "Frankfurt", "frankfurt am main": "Frankfurt" };
+/** "https://lu.ma/abc?x" and "luma.com/abc" -> "abc" (Luma's short id for the event) */
+export function lumaSlug(url) {
+  const m = String(url ?? "").trim().match(/^(?:https?:\/\/)?(?:www\.)?(?:lu\.ma|luma\.com)\/([A-Za-z0-9_-]+)/i);
+  return m ? m[1].toLowerCase() : null;
+}
+
 export function cityName(c) {
   const s = String(c ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
   if (!/^[\p{L} .'-]{2,40}$/u.test(s)) return null;
@@ -55,7 +61,7 @@ export async function cityEvents(db, save, city) {
 /** Only event facts. No hosts, no guests. */
 function slim(e) {
   if (!e?.name || !e?.url || !e?.startAt) return null;
-  if (Date.parse(e.startAt) < Date.now() - 3600e3) return null;
+  if (Date.parse(e.endAt ?? e.startAt) + (e.endAt ? 0 : 4 * 3600e3) < Date.now()) return null; // over
   return {
     id: String(e.id ?? e.url), url: e.url, name: String(e.name).slice(0, 160),
     start: e.startAt, end: e.endAt ?? null, tz: e.timezone ?? "Europe/Berlin",

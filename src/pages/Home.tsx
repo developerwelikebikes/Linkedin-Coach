@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { currentEvent, ROLE_COLOR } from "../api";
 import { TypeCode } from "./Pair";
+import FindEvents from "./FindEvents";
 
 export default function Home() {
   const ev = currentEvent();
@@ -22,10 +23,17 @@ export default function Home() {
           <h3 style={{ marginTop: 18 }}>💻 Continue on your PC</h3>
           <p className="muted small" style={{ marginTop: 0 }}>On the PC open <b>{location.host}/pair</b> and scan its QR with this phone, or type its code here:</p>
           <TypeCode />
+          <details style={{ marginTop: 14 }}>
+            <summary className="small" style={{ cursor: "pointer", fontWeight: 600 }}>🔎 Join another event</summary>
+            <div style={{ marginTop: 8 }}><FindEvents compact /></div>
+          </details>
         </div>
       ) : (
         <div className="card">
-          <h3>Join an event</h3>
+          <h3>Find your event</h3>
+          <p className="muted small" style={{ marginTop: 0 }}>Search by name, or paste the event's Luma link.</p>
+          <FindEvents />
+          <h3 style={{ marginTop: 18 }}>Have a code?</h3>
           <p className="muted small">Scan the QR code at the event, or type the event code.</p>
           <form className="row" onSubmit={(e) => { e.preventDefault(); if (code.trim()) nav(`/e/${code.trim().toLowerCase()}`); }}>
             <input style={{ flex: 1, minWidth: 160 }} placeholder="Event code, e.g. smash" value={code} onChange={(e) => setCode(e.target.value)} />

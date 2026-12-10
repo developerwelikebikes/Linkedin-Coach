@@ -9,7 +9,7 @@ import { cleanLinkedInUrl, fetchLinkedInProfile } from "./linkedin.mjs";
 import { askClaude, hasClaude } from "./claude.mjs";
 import { isLumaUrl, fetchLumaEvent } from "./luma.mjs";
 import { sharedLinks, commonTopics } from "./common.mjs";
-import { cityName, cityEvents, rankEvents, exampleEvents } from "./events.mjs";
+import { cityName, cityEvents, rankEvents, exampleEvents, lumaSlug } from "./events.mjs";
 import { offlineScore, offlineMatches, offlineGoingPost, offlineFollowUp } from "./fallback.mjs";
 
 const app = express();
@@ -366,6 +366,69 @@ Use only facts from the data.`,
     return res.json({ follow_up: text, coach });
   }
   res.status(400).json({ error: "Unknown type" });
+}));
+
+// ---------- find an event and join it ----------
+// Search: events that already have a group here (with how many joined), then public Luma
+// events in the city (the same 6 h cache as "Events for you"). A pasted Luma link works too.
+const plain = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9äöüß ]+/g, " ");
+const matchesQuery = (q, ...fields) => !q || plain(q).split(/\s+/).filter(Boolean).every((w) => plain(fields.join(" ")).includes(w));
+
+app.get("/api/find-events", auth, wrap(async (req, res) => {
+  const q = String(req.query.q ?? "").trim().slice(0, 120);
+  const city = cityName(req.query.city) ?? "Munich";
+  const open = db().events.filter((e) => Date.parse(e.ends_at) > Date.now());
+  const roomOf = (url) => { const s = lumaSlug(url); return s && open.find((e) => lumaSlug(e.luma_url) === s); };
+  const room = (e) => ({ kind: "room", code: e.code, name: e.name, start: e.starts_at, end: e.ends_at, venue: e.venue, city: e.city,
+    cover: e.cover_url, url: e.luma_url, people: countIn(e.id) });
+
+  if (lumaSlug(q)) { // a pasted Luma link
+    const r = roomOf(q);
+    if (r) return res.json({ city, results: [room(r)] });
+    const facts = await lumaFacts(q);
+    return res.json({ city, results: [{ kind: "luma", ...facts, people: 0 }] });
+  }
+  const rooms = open.filter((e) => matchesQuery(q, e.name, e.venue, e.city, e.code)).map(room)
+    .sort((a, b) => b.people - a.people);
+  let luma = [], error = null;
+  try { luma = (await cityEvents(db(), save, city)).events; } catch (e) { error = "Luma is not reachable right now."; }
+  const lumaResults = luma.filter((e) => !roomOf(e.url) && matchesQuery(q, e.name, e.venue, e.organiser, e.categories.join(" ")))
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+    .map((e) => ({ kind: "luma", url: e.url, name: e.name, start: e.start, end: e.end, venue: e.venue, city: e.city, cover: e.cover, guests: e.guests, people: 0 }));
+  res.json({ city, results: [...rooms, ...lumaResults].slice(0, 40), error });
+}));
+
+/** Event facts for a Luma link: from the city cache when we have it, else read the page. */
+async function lumaFacts(url) {
+  const slug = lumaSlug(url);
+  const hit = Object.values(db().event_cache ?? {}).flatMap((c) => c.events).find((e) => lumaSlug(e.url) === slug);
+  if (hit) return { url: hit.url, name: hit.name, start: hit.start, end: hit.end, venue: hit.venue, city: hit.city, cover: hit.cover };
+  const e = await fetchLumaEvent(url); // Apify, ~$0.0025
+  return { url: e.luma_url, name: e.name, start: e.starts_at, end: e.ends_at, venue: e.venue, city: e.city, cover: e.cover_url };
+}
+
+// Join a Luma event in the app: reuse its group, or open one (the first person to join opens it).
+app.post("/api/events/from-luma", auth, wrap(async (req, res) => {
+  const url = String(req.body?.url ?? "");
+  const slug = lumaSlug(url);
+  if (!slug) return res.status(400).json({ error: "Use a Luma link like lu.ma/abc123" });
+  const existing = db().events.find((e) => lumaSlug(e.luma_url) === slug && Date.parse(e.ends_at) > Date.now());
+  if (existing) return res.json({ event: publicEvent(existing) });
+  const mine = db().events.filter((e) => e.host_id === req.uid && Date.now() - Date.parse(e.created_at) < 3600e3).length;
+  if (mine >= 10) return res.status(429).json({ error: "You opened many events in the last hour. Try again later." });
+
+  const f = await lumaFacts(url);
+  const end = f.end ?? new Date(Date.parse(f.start) + 4 * 3600e3).toISOString();
+  if (!f.name || isNaN(Date.parse(end)) || Date.parse(end) < Date.now()) return res.status(400).json({ error: "This event is over or could not be read." });
+  const base = plain(f.name).trim().split(/\s+/).filter((w) => w.length > 2 && !/^(the|and|und|der|die|das|for|mit|with)$/.test(w)).slice(0, 2).join("-").slice(0, 20) || "event";
+  let code;
+  do code = `${base}-${Math.random().toString(36).slice(2, 5)}`; while (db().events.some((e) => e.code === code));
+  const event = { id: uuid(), code, name: f.name, luma_url: f.url ?? url, hashtag: null, ends_at: new Date(end).toISOString(),
+    starts_at: f.start ?? null, venue: f.venue ?? null, city: f.city ?? null, cover_url: f.cover ?? null,
+    host_id: req.uid, created_at: now(), from_luma: true };
+  db().events.push(event);
+  save();
+  res.json({ event: publicEvent(event) });
 }));
 
 // ---------- events for you (real upcoming Luma events, ranked for me) ----------

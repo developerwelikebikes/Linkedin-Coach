@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { joinLuma } from "./FindEvents";
 import { api, currentEvent } from "../api";
 import { NeedEvent } from "./Coach";
 
@@ -159,6 +160,9 @@ export default function Events() {
 function EventCard({ e, top, saved, onSave, onReason }: { e: Ev; top: boolean; saved: boolean; onSave: () => void; onReason: (r: string) => void }) {
   const w = when(e);
   const [open, setOpen] = useState(false);
+  const nav = useNavigate();
+  const [joining, setJoining] = useState(false);
+  const [err, setErr] = useState("");
   const match = Math.min(99, Math.round(40 + (e.score ?? 0) * 6));
   return (
     <div className={`evcard${top ? " top" : ""}`}>
@@ -188,9 +192,13 @@ function EventCard({ e, top, saved, onSave, onReason }: { e: Ev; top: boolean; s
           {e.text.length > 160 && <button className="linkish small" onClick={() => setOpen(!open)}>{open ? "Less" : "More"}</button>}
         </>)}
         <div className="row" style={{ marginTop: 10 }}>
-          {e.url && <a className="btn small" href={e.url} target="_blank" rel="noreferrer">Open on Luma</a>}
-          <button className="ghost small" onClick={() => downloadIcs(e)}>📅 Add to calendar</button>
+          {e.url && <button className="small" disabled={joining} title="Meet the people going, on the People map"
+            onClick={async () => { setJoining(true); setErr(""); try { await joinLuma(e.url!, nav); } catch (x: any) { setErr(x.message); setJoining(false); } }}>
+            {joining ? "Opening…" : "Join in app"}</button>}
+          {e.url && <a className="btn ghost small" href={e.url} target="_blank" rel="noreferrer">Luma ↗</a>}
+          <button className="ghost small" onClick={() => downloadIcs(e)}>📅 Calendar</button>
         </div>
+        {err && <p className="error small" style={{ margin: "6px 0 0" }}>{err}</p>}
       </div>
     </div>
   );
