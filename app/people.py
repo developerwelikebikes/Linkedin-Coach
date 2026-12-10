@@ -22,6 +22,9 @@ def people_map(event_id: int, me: dict = Depends(db.current_person)):
                 "background": list(p["background"]),
                 "is_sample": p["is_sample"],
                 "match_rank": ranks.get(p["id"]),
+                # For the event-wide terrain map; the same words are on everyone's person card already.
+                "headline": (p["summary"] or {}).get("headline", ""),
+                "interests": list((p["summary"] or {}).get("interests", [])),
             }
             for p in data["people"]
             if p["event_id"] == event_id and p["status"] == "ready"

@@ -361,7 +361,7 @@ li[data-same] .arrow, li[data-same] .after { display: none; }
 /* ---------- 4. Home: People map ---------- */
 .people { position: relative; height: calc(100dvh - var(--header)); overflow: hidden; }
 .people h1 { position: absolute; top: 0; left: var(--gutter); font-size: 21vw; line-height: .8; white-space: nowrap; color: rgba(var(--ink-rgb), .07); pointer-events: none; }
-.map { position: absolute; inset: 0 0 96px; }
+.map { position: absolute; inset: 0 0 140px; }
 .rings { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--ink-30); stroke-width: 1; }
 .rings .ticks { stroke-width: 6; stroke-dasharray: 1 8; }
 .dot {
@@ -369,7 +369,7 @@ li[data-same] .arrow, li[data-same] .after { display: none; }
   position: absolute; width: var(--d); height: var(--d); transform: translate(-50%, -50%);
   display: grid; place-items: center; border-radius: 50%;
   background: var(--c); color: #fff; border: 1.5px solid var(--c);
-  transition: left .9s var(--ease), top .9s var(--ease), scale .3s ease;
+  transition: left .9s var(--ease), top .9s var(--ease), scale .3s ease, opacity .4s ease;
   animation: pop .7s var(--ease) backwards;
 }
 .dot[data-rank] { --d: 38px; }
@@ -383,6 +383,52 @@ li[data-same] .arrow, li[data-same] .after { display: none; }
 .dot-label i { padding: 0 3px; font-style: normal; font-size: 9px; color: var(--ink-70); background: var(--bg); }
 .dot-label .bg { display: none; }
 @keyframes pop { from { scale: 0; opacity: 0; } }
+
+/* Two views of the same dots: "Around you" (rings) and "Whole event" (terrain).
+   Switching moves every dot to its new place (the left/top transition above). */
+.views {
+  position: absolute; top: 12px; left: var(--gutter); z-index: 3; display: flex;
+  border: 1px solid var(--ink-50); border-radius: 4px; background: var(--bg); overflow: hidden;
+}
+.view { min-height: 36px; padding: 0 14px; font-size: var(--fs-label); text-transform: uppercase; color: var(--ink-70); transition: color .3s ease, background .3s ease; }
+.view + .view { border-left: 1px solid var(--ink-50); }
+.view[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.view:hover:not([aria-pressed="true"]) { color: var(--ink); }
+.map-hint { position: absolute; top: 56px; left: var(--gutter); z-index: 3; max-width: 60%; color: var(--ink-70); pointer-events: none; }
+
+.rings, .terrain, .axis { transition: opacity .6s ease; }
+.people[data-view="event"] .rings { opacity: 0; }
+.people:not([data-view="event"]) .terrain, .people:not([data-view="event"]) .axis { opacity: 0; pointer-events: none; }
+.rings .ticks { transform-box: fill-box; transform-origin: center; animation: turn 120s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+.dot.me::after { /* you are here: a slow signal ring */
+  content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 1px solid var(--accent);
+  animation: here 2.4s ease-out infinite; pointer-events: none;
+}
+@keyframes here { from { opacity: .9; scale: 1; } to { opacity: 0; scale: 1.9; } }
+.dot.dim { opacity: .16; scale: .8; pointer-events: none; }
+
+/* the terrain: contour lines rise in from the lowest, the two highest in signal orange */
+.terrain { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--ink-50); stroke-width: 1; stroke-linecap: round; }
+.terrain .lv { opacity: .55; animation: rise .8s var(--ease) calc(var(--n) * 70ms) backwards; }
+.terrain .lv.high { stroke: var(--accent); stroke-width: 1.5; opacity: 1; }
+.terrain .cross { stroke: var(--ink-30); stroke-dasharray: 2 6; }
+@keyframes rise { from { opacity: 0; } }
+.peak { animation: rise .6s ease .6s backwards; }
+.peak path { fill: var(--accent); stroke: var(--ink); stroke-width: 1; }
+.peak text { fill: var(--ink); stroke: var(--bg); stroke-width: 4; paint-order: stroke; font: 400 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .02em; }
+.axis { position: absolute; z-index: 1; font-size: 10px; text-transform: uppercase; color: var(--ink-70); pointer-events: none; }
+.axis.x0 { left: 4px; top: 50%; transform: rotate(-90deg) translateX(-50%); transform-origin: left top; }
+.axis.x1 { right: 4px; top: 50%; transform: rotate(90deg) translateX(50%); transform-origin: right top; }
+.axis.y1 { left: 50%; top: 92px; transform: translateX(-50%); }
+@media (min-width: 600px) {
+  .map-hint { top: 12px; left: calc(var(--gutter) + 260px); max-width: calc(100% - 2 * var(--gutter) - 260px); min-height: 36px; display: flex; align-items: center; }
+  .axis.y1 { top: 58px; }
+}
+.axis.y0 { left: 50%; bottom: 4px; transform: translateX(-50%); }
+.filter { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; text-transform: uppercase; color: inherit; transition: opacity .3s ease; }
+.legend:has([aria-pressed="true"]) .filter:not([aria-pressed="true"]) { opacity: .4; }
+.filter[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }
 .hud { position: absolute; left: var(--gutter); right: var(--gutter); bottom: 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 24px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; width: 100%; }
 .legend li { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-label); text-transform: uppercase; }

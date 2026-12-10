@@ -14,7 +14,7 @@ const INTENTS = {
 const BACKGROUNDS = { b2b: 'Small business (B2B)', b2c: 'Small business (B2C)', new_in_germany: 'New in Germany', student: 'Student' };
 const SHORT = { b2b: 'B2B', b2c: 'B2C', new_in_germany: 'New in Germany', student: 'Student' }; // on the map
 
-const state = { me: null, event: null, map: null, timers: [] };
+const state = { me: null, event: null, map: null, timers: [], view: localStorage.getItem('lc_map_view') || 'you', only: null };
 
 // ---------- helpers ----------
 
@@ -519,18 +519,41 @@ async function showProfile() {
 }
 
 function showPeople() {
-  screen('home', html`<section class="people">
+  screen('home', html`<section class="people" data-view="${state.view}">
     <h1 class="display" aria-label="People map">People</h1>
-    <div class="map" id="map"><svg class="rings" aria-hidden="true"></svg></div>
+    <div class="map" id="map"><svg class="rings" aria-hidden="true"></svg><svg class="terrain" aria-hidden="true"></svg>
+      <span class="axis x0">← Business</span><span class="axis x1">Technical →</span>
+      <span class="axis y1">↑ Established</span><span class="axis y0">↓ Starting out</span></div>
+    <div class="views" role="group" aria-label="Map view">
+      <button class="view" data-view="you" aria-pressed="${state.view === 'you'}">Around you</button>
+      <button class="view" data-view="event" aria-pressed="${state.view === 'event'}">Whole event</button></div>
+    <p class="map-hint label" id="hint"></p>
     <div class="badge" id="badge" hidden></div>
     <footer class="hud">
       <ul class="legend">${Object.entries(INTENTS).map(([k, v]) => html`
-        <li><span class="chip" style="--c:var(--${k})">${icon(k)}</span>${v.label}</li>`)}</ul>
+        <li><button class="filter" data-intent="${k}" aria-pressed="${state.only === k}"><span class="chip" style="--c:var(--${k})">${icon(k)}</span>${v.label}</button></li>`)}</ul>
       <p class="label" id="event"></p>
       ${exitLinks()}
     </footer></section>`);
   const open = e => { const el = e.target.closest('[data-id]'); if (el) openCard(+el.dataset.id); };
   $('#map').onclick = $('#badge').onclick = open;
+  $('.views').onclick = e => {
+    const b = e.target.closest('[data-view]');
+    if (!b || b.dataset.view === state.view) return;
+    state.view = b.dataset.view;
+    localStorage.setItem('lc_map_view', state.view);
+    $('.people').dataset.view = state.view;
+    $$('.view').forEach(v => v.setAttribute('aria-pressed', v === b));
+    if (state.map) drawMap(state.map);
+  };
+  // Tap an Intent in the legend to see only those people (and, on the terrain, only their hills).
+  $('.legend').onclick = e => {
+    const b = e.target.closest('[data-intent]');
+    if (!b) return;
+    state.only = state.only === b.dataset.intent ? null : b.dataset.intent;
+    $$('.filter').forEach(f => f.setAttribute('aria-pressed', f.dataset.intent === state.only));
+    if (state.map) drawMap(state.map);
+  };
   if (state.map) { drawMap(state.map); drawBadge(state.map); }
 }
 addEventListener('resize', () => state.map && $('#map') && drawMap(state.map));
@@ -544,9 +567,11 @@ function drawMap(d) {
   const rest = others.filter(p => !p.match_rank);
   const mid = rest.length > 8 ? R * .72 : R; // a second outer ring once one gets crowded
   const at = (r, deg) => [cx + r * Math.cos(deg * Math.PI / 180), cy + r * Math.sin(deg * Math.PI / 180)];
-  const pos = new Map([[d.me_id, [cx, cy]]]);
+  let pos = new Map([[d.me_id, [cx, cy]]]);
   matches.forEach((p, i) => pos.set(p.id, at(R * .4, -90 + i * 120)));
   rest.forEach((p, i) => pos.set(p.id, at(i % 2 ? mid : R, -90 + (i + .5) * 360 / rest.length)));
+  if (state.view === 'event') pos = drawTerrain(d, W, H);
+  else $('#hint').textContent = matches.length ? 'Your Matches are on the inner circle' : '';
 
   $('.rings', box).innerHTML = [...new Set([R * .4, mid, R])].map(r => `<circle cx="${cx}" cy="${cy}" r="${r}"/>`).join('')
     + `<circle class="ticks" cx="${cx}" cy="${cy}" r="${R + 14}"/><path d="M0 ${cy}H${W}M${cx} 0V${H}"/>`;
@@ -561,6 +586,7 @@ function drawMap(d) {
     }
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
+    el.classList.toggle('dim', !!state.only && !mine && p.intent !== state.only);
     const sig = JSON.stringify(p);
     if (el.dataset.sig === sig) continue; // unchanged: leave it alone so nothing re-animates
     el.dataset.sig = sig;
@@ -577,6 +603,120 @@ function drawMap(d) {
   const ids = new Set(d.people.map(p => String(p.id)));
   $$('.dot', box).forEach(el => ids.has(el.dataset.id) || el.remove());
   $('#event').textContent = [state.event?.name, state.event?.city, `${d.people.length} people`].filter(Boolean).join(' · ');
+}
+
+// ---------- Whole event: a terrain map ----------
+// Across: business ↔ technical, read from each headline and interests.
+// Up: starting out ↔ established, from the Intent, the Background and the headline.
+// Where many people stand close together the land rises; contour lines show the hills.
+
+const TECH = /\b(engineer\w*|developer|software|data|ai|ml|machine learning|python|sql|computer science|it|security|cloud|saas|web|open source|hackathons?|devops|backend|frontend|code|coding|programm\w*|robot\w*|hardware|embedded|analytics|dashboards?|tech\w*|digital)\b/g;
+const HALF_TECH = /\b(ux|design\w*|product|e-commerce|finance software|route-planning|research\w*)\b/g;
+const BUSINESS = /\b(marketing|sales|account manager|accountant|accounting|branding|social media|photography|cafe|coffee|food|crafts|ceramics|markets|events|pitching|business|hiring manager|workshop\w*|cycling|bikes?|e-bikes|hr|recruit\w*|finance|shop|owner|retail|hospitality|teach\w*|law|legal|consult\w*)\b/g;
+const hits = (re, text) => (text.match(re) || []).length;
+
+function terrainSpot(p) {
+  const text = [p.headline, ...(p.interests || [])].join(' · ').toLowerCase();
+  const tech = hits(TECH, text) + hits(HALF_TECH, text) / 2, biz = hits(BUSINESS, text);
+  const x = .5 + .45 * Math.tanh((tech - biz) / 2);
+  let y = { recruiter: .76, partner_seeker: .66, networker: .5, job_seeker: .32 }[p.intent] ?? .5;
+  for (const b of p.background) y += { student: -.2, new_in_germany: -.06, b2b: .12, b2c: .1 }[b] || 0;
+  if (/\b(founder|co-founder|owner|head|lead|runs|manager|director|ceo|cto)\b/i.test(p.headline || '')) y += .1;
+  if (/\byears\b/i.test(p.headline || '')) y += .06;
+  const j = n => ((p.id * n) % 17) / 17 - .5; // a steady nudge so equal people don't stack
+  return [Math.min(.97, Math.max(.03, x + j(7) * .06)), Math.min(.95, Math.max(.05, y + j(11) * .06))];
+}
+
+function drawTerrain(d, W, H) {
+  const narrow = W < 600;
+  const pad = { l: narrow ? 34 : 70, r: narrow ? 34 : 70, t: narrow ? 136 : 104, b: narrow ? 52 : 40 };
+  const w = W - pad.l - pad.r, h = H - pad.t - pad.b;
+  const pts = d.people.map(p => { const [x, y] = terrainSpot(p); return { p, x: pad.l + x * w, y: pad.t + (1 - y) * h }; });
+
+  // push apart dots that land on top of each other, so every name stays readable
+  const gap = narrow ? 42 : 54;
+  for (let k = 0; k < 80; k++) {
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+      const a = pts[i], b = pts[j], dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || .01;
+      if (dist >= gap) continue;
+      const push = (gap - dist) / 2, ux = dx / dist, uy = dy / dist;
+      a.x -= ux * push; a.y -= uy * push; b.x += ux * push; b.y += uy * push;
+    }
+    for (const q of pts) { q.x = Math.min(W - pad.r, Math.max(pad.l, q.x)); q.y = Math.min(H - pad.b, Math.max(pad.t, q.y)); }
+  }
+
+  // the land: who is counted depends on the legend filter
+  const land = pts.filter(q => !state.only || q.p.intent === state.only);
+  const sig = [W, H, state.only, ...land.map(q => `${q.p.id}:${q.x | 0},${q.y | 0}`)].join('|');
+  const svg = $('.terrain');
+  if (svg.dataset.sig !== sig) {
+    svg.dataset.sig = sig;
+    svg.innerHTML = contours(land, W, H, Math.min(w, h) * (narrow ? .17 : .13), pad);
+  }
+  $('#hint').textContent = state.only
+    ? `Only ${INTENTS[state.only].label.toLowerCase()}s · tap again to see everyone`
+    : 'Hills are where many people have a lot in common';
+  return new Map(pts.map(q => [q.p.id, [q.x, q.y]]));
+}
+
+// Density on a grid, then marching squares for the contour lines, then the summits.
+function contours(land, W, H, sigma, pad) {
+  const cell = 8, nx = Math.ceil(W / cell) + 1, ny = Math.ceil(H / cell) + 1, f = new Float32Array(nx * ny);
+  const s2 = 2 * sigma * sigma;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    let v = 0;
+    for (const q of land) { const dx = i * cell - q.x, dy = j * cell - q.y; v += Math.exp(-(dx * dx + dy * dy) / s2); }
+    f[j * nx + i] = v;
+  }
+  const max = Math.max(...f);
+  if (!land.length || max < .05) return '';
+  const levels = [.2, .32, .44, .56, .68, .8, .9].map(k => k * Math.max(max, 1.2));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  let out = `<path class="cross" d="M${pad.l} ${H / 2}H${W - pad.r}M${W / 2} ${pad.t}V${H - pad.b}"/>`;
+  levels.forEach((lv, n) => {
+    let dpath = '';
+    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const a = f[j * nx + i], b = f[j * nx + i + 1], c = f[(j + 1) * nx + i + 1], e = f[(j + 1) * nx + i];
+      const code = (a > lv) << 3 | (b > lv) << 2 | (c > lv) << 1 | (e > lv);
+      if (code === 0 || code === 15) continue;
+      const x = i * cell, y = j * cell;
+      const T = [lerp(x, x + cell, (lv - a) / (b - a)), y], R = [x + cell, lerp(y, y + cell, (lv - b) / (c - b))];
+      const B = [lerp(x, x + cell, (lv - e) / (c - e)), y + cell], L = [x, lerp(y, y + cell, (lv - a) / (e - a))];
+      const seg = {
+        1: [L, B], 2: [B, R], 3: [L, R], 4: [T, R], 5: [L, T, B, R], 6: [T, B], 7: [L, T],
+        8: [L, T], 9: [T, B], 10: [L, B, T, R], 11: [T, R], 12: [L, R], 13: [B, R], 14: [L, B],
+      }[code];
+      for (let k = 0; k < seg.length; k += 2) dpath += `M${seg[k][0].toFixed(1)} ${seg[k][1].toFixed(1)}L${seg[k + 1][0].toFixed(1)} ${seg[k + 1][1].toFixed(1)}`;
+    }
+    out += `<path class="lv${n >= 5 ? ' high' : ''}" style="--n:${n}" d="${dpath}"/>`;
+  });
+
+  // summits: local highs, each named after its corner of the map and how many people stand on it
+  const peaks = [];
+  for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+    const v = f[j * nx + i];
+    if (v < max * .5 || v < 1.15) continue;
+    if ([-1, 0, 1].some(dj => [-1, 0, 1].some(di => (di || dj) && f[(j + dj) * nx + i + di] > v))) continue;
+    peaks.push({ x: i * cell, y: j * cell, v });
+  }
+  peaks.sort((a, b) => b.v - a.v);
+  const kept = [], flags = []; // flags: label boxes already placed, so two never overlap
+  for (const pk of peaks) if (kept.length < 3 && kept.every(k => Math.hypot(k.x - pk.x, k.y - pk.y) > sigma * 1.6)) kept.push(pk);
+  for (const pk of kept) {
+    const on = land.filter(q => Math.hypot(q.x - pk.x, q.y - pk.y) < sigma * 1.25);
+    if (on.length < 2) continue;
+    const tx = (pk.x - pad.l) / (W - pad.l - pad.r), ty = 1 - (pk.y - pad.t) / (H - pad.t - pad.b);
+    const name = [tx > .62 ? 'Technical' : tx < .38 ? 'Business' : 'Mixed', ty > .6 ? 'established' : ty < .4 ? 'starting out' : ''].filter(Boolean).join(', ');
+    // the flag stands just above the highest dot on the hill, and its text stays on screen
+    let fy = Math.max(pad.t - 24, Math.min(...on.map(q => q.y)) - 34);
+    const right = pk.x > W * .6, text = `${name} · ${on.length} people`, tw = text.length * 6.4 + 14;
+    const x0 = right ? pk.x - tw : pk.x - 6, x1 = right ? pk.x + 6 : pk.x + tw;
+    while (flags.some(f => x0 < f.x1 && x1 > f.x0 && Math.abs(fy - f.y) < 18)) fy += 18;
+    flags.push({ x0, x1, y: fy });
+    out += `<g class="peak" transform="translate(${pk.x.toFixed(0)} ${fy.toFixed(0)})"><path d="M-5 4L0 -4L5 4Z"/>`
+      + `<text x="${right ? -9 : 9}" y="4" text-anchor="${right ? 'end' : 'start'}">${esc(text)}</text></g>`;
+  }
+  return out;
 }
 
 function drawBadge(d) {
