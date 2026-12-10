@@ -58,4 +58,4 @@ Then you use two parts. You can use them in any order.
 - More job search tools: interview practice
 
 ## Team
-SMASH-H, Claude Impact Lab Munich: Hans, Sara, Andrei, Heval, Matthias and Davin.
+SMASH-D, Claude Impact Lab Munich: Hans, Sara, Andrei, Heval, Matthias and Davin.
