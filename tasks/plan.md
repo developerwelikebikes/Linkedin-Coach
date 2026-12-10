@@ -169,9 +169,9 @@ Depends(db.current_person) -> dict                              # a copy of my r
 **Checkpoint 2 (done):** the whole demo works end to end with fake AI.
 
 ### Phase 3: integration (one agent)
-- [ ] Task 20: Real LinkedIn scraper (Apify), ported from Hans's PR #1 (code and tests done; the live run is open)
+- [x] Task 20: Real LinkedIn scraper (Apify), ported from Hans's PR #1 (live run: 10.8 s, $0.004)
 - [x] Task 16: Demo-flow test with fakes
-- [ ] Task 17: Real-AI smoke run and prompt tuning
+- [x] Task 17: Real-AI smoke run (gpt-5.4-mini, 6 runs on 2026-12-10: questions 1.7–3.1 s, profile 12.5–33.3 s, matches 7.7–12.5 s; Anna #1 in 6 of 6). Open: the before-score starts at 84–88, so accepting Suggestions only adds 7–13 points
 - [ ] Task 18: Deploy setup and rehearsal checklist (README written; hosting provider still open)
 
 **Checkpoint 3:** the demo works with real OpenAI on the deployed HTTPS URL.

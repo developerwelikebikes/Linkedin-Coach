@@ -5,8 +5,14 @@
 - `client`: a TestClient on a fresh, temporary JSON database, with `fake_ai` on.
 """
 
+import os
+
 import pytest
 from fastapi.testclient import TestClient
+
+# Tests must never call OpenAI or Apify with the real keys. app.main runs load_dotenv(), which
+# never overrides a variable that already exists, so empty ones here keep a real .env out.
+os.environ.update(OPENAI_API_KEY="", APIFY_TOKEN="")
 
 from app import coach, scrapers, voice
 from app.models import (

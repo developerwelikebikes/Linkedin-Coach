@@ -99,6 +99,11 @@ def test_maps_a_profile_whose_empty_sections_are_left_out():
     assert "Narendra Modi" not in p.model_dump_json()
 
 
+def test_names_are_trimmed():  # a live run sent "Breakthrough Energy " with a trailing space
+    p = scrapers.to_profile({"firstName": " Bill", "experience": [{"position": "Founder ", "companyName": "Breakthrough Energy "}]})
+    assert (p.full_name, p.current_company, p.experience[0].title) == ("Bill", "Breakthrough Energy", "Founder")
+
+
 def test_maps_a_profile_with_skills_and_no_experience():
     p = scrapers.to_profile(APIFY_ITEMS["pharmacist"])
     assert p.full_name == "Towhid Rahman"

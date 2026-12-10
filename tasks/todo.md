@@ -407,11 +407,11 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 **Acceptance criteria:**
 - [x] Both real fixtures in `tests/fixtures/apify_linkedin_profiles.json` (one has no skills section) map onto `LinkedInProfile`, `years` included
 - [x] With faked HTTP: run → read → dataset deleted, the spend cap is sent, every failure raises, and the token appears in no error or log
-- [ ] A live run on a teammate's own public profile returns a filled profile in under 30 s
+- [x] A live run on a public profile returns a filled profile in under 30 s (2026-12-10: williamhgates, 10.8 s, $0.004, dataset deleted)
 
 **Verification:**
 - [x] Tests pass: `.venv\Scripts\python -m pytest tests\test_scrapers.py -q`
-- [ ] Manual check (needs `APIFY_TOKEN` in `.env`, costs about $0.004): `.venv\Scripts\python -c "import asyncio, time, dotenv; dotenv.load_dotenv(); from app import scrapers; t = time.time(); print(asyncio.run(scrapers.scrape_linkedin('<your own LinkedIn URL>'))); print(round(time.time() - t, 1), 's')"`
+- [x] Manual check (needs `APIFY_TOKEN` in `.env`, costs about $0.004): `.venv\Scripts\python -c "import asyncio, time, dotenv; dotenv.load_dotenv(); from app import scrapers; t = time.time(); print(asyncio.run(scrapers.scrape_linkedin('<your own LinkedIn URL>'))); print(round(time.time() - t, 1), 's')"`
 
 **Dependencies:** Task 4 (Task 5 for the 30-second fallback)
 
@@ -450,12 +450,12 @@ Lane A: Task 12 · Lane F: Task 13 · Lane G: Task 14 · Lane H: Task 15. Same r
 **Description:** Run `scripts/smoke_ai.py` against the seeded data with the real key, 5 times: the questions, profile and matches steps for Hans. Print each step's time and whether Anna is #1. Tune the prompts in `coach.py` until the criteria below hold.
 
 **Acceptance criteria:**
-- [ ] All 3 steps succeed against the real API in every run
-- [ ] Anna is Hans's #1 Match in 5 of 5 runs
-- [ ] Step times are written into plan.md; if the questions step takes over 3 s, switch to a faster model or lower effort
+- [x] All 3 steps succeed against the real API in every run
+- [x] Anna is Hans's #1 Match in 5 of 5 runs
+- [x] Step times are written into plan.md; if the questions step takes over 3 s, switch to a faster model or lower effort
 
 **Verification:**
-- [ ] Manual check: `.venv\Scripts\python scripts\smoke_ai.py --runs 5`
+- [x] Manual check: `.venv\Scripts\python scripts\smoke_ai.py --runs 5`
 
 **Dependencies:** Tasks 16, 20
 

@@ -80,14 +80,15 @@ def to_profile(p: dict) -> LinkedInProfile:
     the person follows, not topics."""
     jobs = p.get("experience") or []
     current = next((e for e in jobs if not (e.get("endDate") or {}).get("year")), {})  # "Present" has no year
+    s = lambda v: (v or "").strip()  # noqa: E731  (live runs send e.g. "Breakthrough Energy ")
     return LinkedInProfile(
-        full_name=" ".join(filter(None, [p.get("firstName"), p.get("lastName")])),
-        headline=p.get("headline") or "",
-        about=p.get("about") or "",
-        location=(p.get("location") or {}).get("linkedinText") or "",
-        current_company=current.get("companyName") or "",
+        full_name=" ".join(filter(None, [s(p.get("firstName")), s(p.get("lastName"))])),
+        headline=s(p.get("headline")),
+        about=s(p.get("about")),
+        location=s((p.get("location") or {}).get("linkedinText")),
+        current_company=s(current.get("companyName")),
         experience=[
-            Experience(title=e.get("position") or e.get("title") or "", company=e.get("companyName") or "", years=_years(e))
+            Experience(title=s(e.get("position") or e.get("title")), company=s(e.get("companyName")), years=_years(e))
             for e in jobs
         ],
         skills=[n for n in (s.get("name") if isinstance(s, dict) else s for s in p.get("skills") or []) if n],
