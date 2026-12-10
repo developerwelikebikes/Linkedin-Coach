@@ -11,6 +11,7 @@ No Supabase: one small Node server (`server/`) stores data in a JSON file
 npm install
 cp .env.example .env      # then put your own keys into .env (never commit it)
 npm run seed -- --recruiter   # event "smash" (ends today 23:59 Berlin) + test recruiter with a bike job ad
+npm run seed -- --crowd       # + 10 made-up people so the People map has something to show
 npm run build && npm start    # http://localhost:8787
 ```
 

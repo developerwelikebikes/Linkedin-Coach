@@ -8,6 +8,8 @@ import { tables, save, uuid, now, cleanup } from "./db.mjs";
 import { cleanLinkedInUrl, fetchLinkedInProfile } from "./linkedin.mjs";
 import { askClaude, hasClaude } from "./claude.mjs";
 import { isLumaUrl, fetchLumaEvent } from "./luma.mjs";
+import { sharedLinks, commonTopics } from "./common.mjs";
+import { cityName, cityEvents, rankEvents, exampleEvents } from "./events.mjs";
 import { offlineScore, offlineMatches, offlineGoingPost, offlineFollowUp } from "./fallback.mjs";
 
 const app = express();
@@ -31,6 +33,16 @@ const myRow = (eventId, uid) => db().participants.find((p) => p.event_id === eve
 const adsOf = (pid) => db().job_ads.filter((j) => j.participant_id === pid);
 const publicEvent = (e) => e && ({ id: e.id, code: e.code, name: e.name, luma_url: e.luma_url, hashtag: e.hashtag, ends_at: e.ends_at,
   starts_at: e.starts_at ?? null, venue: e.venue ?? null, city: e.city ?? null, cover_url: e.cover_url ?? null });
+// What connects two people: coach topics first (best 5), then topics found by rules.
+const linksBetween = (me, other, card) => {
+  const [a, b] = [{ ...me, job_ads: adsOf(me.id) }, { ...other, job_ads: adsOf(other.id) }];
+  return sharedLinks(a, b, [...(card?.in_common ?? []), ...commonTopics(a, b)]);
+};
+// Photos go through /api/photo so the browser never talks to LinkedIn's CDN directly,
+// and a selfie works for people who joined without LinkedIn. ?v= busts the cache on change.
+const photoUrl = (p) => (p.selfie || p.profile?.photo)
+  ? `/api/photo/${p.id}?v=${(p.selfie_at ?? p.created_at ?? "").replace(/\D/g, "").slice(-8)}` : null;
+const whoOf = (p) => String(p.profile?.headline || p.quiz?.answers?.now || "").slice(0, 120);
 const countIn = (eventId) => db().participants.filter((p) => p.event_id === eventId).length;
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
   console.error(e);
@@ -82,8 +94,13 @@ app.get("/api/events/:code", (req, res) => {
 // Live list of people for the map. Only for people who joined this event.
 app.get("/api/events/:id/participants", auth, (req, res) => {
   if (!myRow(req.params.id, req.uid)) return res.status(403).json({ error: "Join the event first" });
-  res.json({ participants: db().participants.filter((p) => p.event_id === req.params.id)
-    .map((p) => ({ id: p.id, role: p.role, display_name: p.display_name, photo: p.profile?.photo ?? null })) });
+  const me = myRow(req.params.id, req.uid);
+  const cards = new Map(db().matches.filter((m) => m.from_id === me.id).map((m) => [m.to_id, m.card]));
+  res.json({ me: me.id, participants: db().participants.filter((p) => p.event_id === req.params.id)
+    .map((p) => ({ id: p.id, role: p.role, display_name: p.display_name, photo: photoUrl(p), who: whoOf(p),
+      joined_at: p.created_at, linkedin_url: p.linkedin_url ?? null,
+      job_ad: adsOf(p.id)[0]?.title ?? null,
+      links: p.id === me.id ? [] : linksBetween(me, p, cards.get(p.id)) })) });
 });
 
 app.get("/api/events/:id/job-ads", auth, (req, res) => {
@@ -132,12 +149,48 @@ app.delete("/api/me", auth, (req, res) => {
   if (!row) return res.json({ ok: true });
   const t = db();
   t.participants = t.participants.filter((p) => p.id !== row.id);
+  photoCache.delete(row.id);
   t.job_ads = t.job_ads.filter((j) => j.participant_id !== row.id);
   t.profile_scores = t.profile_scores.filter((s) => s.participant_id !== row.id);
   t.matches = t.matches.filter((m) => m.from_id !== row.id && m.to_id !== row.id);
   save();
   res.json({ ok: true });
 });
+
+// ---------- photos ----------
+// Your own selfie (taken in the app, already shrunk to ~240 px). Only people at this
+// event see it, and it is deleted with the rest of your data.
+app.post("/api/me/photo", auth, (req, res) => {
+  const { eventId, dataUrl } = req.body ?? {};
+  const me = myRow(eventId, req.uid);
+  if (!me) return res.status(403).json({ error: "Join the event first" });
+  photoCache.delete(me.id);
+  if (dataUrl === null) { me.selfie = null; me.selfie_at = now(); save(); return res.json({ photo: photoUrl(me) }); }
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(dataUrl)) || dataUrl.length > 150_000)
+    return res.status(400).json({ error: "Use a JPG, PNG or WebP photo under 100 KB" });
+  me.selfie = dataUrl; me.selfie_at = now(); save();
+  res.json({ photo: photoUrl(me) });
+});
+
+// No auth header on <img> requests: the participant id (a random UUID) is the key.
+const photoCache = new Map(); // id -> { type, buf }
+app.get("/api/photo/:id", wrap(async (req, res) => {
+  const p = db().participants.find((x) => x.id === req.params.id);
+  if (!p) return res.status(404).end();
+  let hit = photoCache.get(p.id);
+  if (!hit && p.selfie) {
+    const [, type, b64] = p.selfie.match(/^data:([^;]+);base64,(.*)$/) ?? [];
+    if (type) hit = { type, buf: Buffer.from(b64, "base64") };
+  }
+  if (!hit && p.profile?.photo && /^https:\/\//.test(p.profile.photo)) {
+    const r = await fetch(p.profile.photo, { signal: AbortSignal.timeout(6000) }).catch(() => null);
+    const type = r?.headers.get("content-type") ?? "";
+    if (r?.ok && type.startsWith("image/")) hit = { type, buf: Buffer.from(await r.arrayBuffer()) };
+  }
+  if (!hit) return res.status(404).end();
+  photoCache.set(p.id, hit);
+  res.set({ "Content-Type": hit.type, "Cache-Control": "private, max-age=3600" }).send(hit.buf);
+}));
 
 // ---------- job ads (only your own) ----------
 app.post("/api/job-ads", auth, (req, res) => {
@@ -205,12 +258,16 @@ JSON: { "matches": [{ "id": "<participant id from the input>", "rank": 1-5, "sco
             "looking_for": "...", "job_ad": "title or null", "in_common": ["..."],
             "openers": [3 short ways to start the talk],
             "linkedin_note": "max 300 characters" } }] }
+in_common: up to 4 short topic labels (1-3 words each, e.g. "E-bikes", "Digital retail", "AI automation")
+that BOTH people show in their data. Strongest first. They are drawn on a map, so no sentences.
 Use only facts from the data. If you are not sure about something, leave it out.`;
 
 function matchesFor(me) {
   return db().matches.filter((m) => m.from_id === me.id).sort((a, b) => a.rank - b.rank).map((m) => {
     const to = db().participants.find((p) => p.id === m.to_id);
-    return { ...m, to: to && { id: to.id, role: to.role, display_name: to.display_name, linkedin_url: to.linkedin_url, photo: to.profile?.photo ?? null } };
+    // computed on read, so matches saved before this feature get links too
+    const links = to ? linksBetween(me, to, m.card) : [];
+    return { ...m, links, to: to && { id: to.id, role: to.role, display_name: to.display_name, linkedin_url: to.linkedin_url, photo: photoUrl(to) } };
   });
 }
 
@@ -309,6 +366,35 @@ Use only facts from the data.`,
     return res.json({ follow_up: text, coach });
   }
   res.status(400).json({ error: "Unknown type" });
+}));
+
+// ---------- events for you (real upcoming Luma events, ranked for me) ----------
+app.get("/api/suggested-events", auth, wrap(async (req, res) => {
+  const me = myRow(req.query.eventId, req.uid);
+  if (!me) return res.status(403).json({ error: "Join the event first" });
+  const event = db().events.find((e) => e.id === me.event_id);
+  const city = cityName(req.query.city) ?? cityName(me.profile?.city) ?? cityName(event?.city) ?? "Munich";
+
+  let entry, error = null;
+  try { entry = await cityEvents(db(), save, city); }
+  catch (e) {
+    console.warn("suggested-events:", e.message);
+    error = "Could not load Luma events right now, showing examples.";
+    entry = { city, source: "example", fetched_at: now(), events: exampleEvents(city) };
+  }
+
+  // what I want to learn: skills to build from my profile checks
+  const toBuild = [...new Set(db().profile_scores.filter((s) => s.participant_id === me.id)
+    .flatMap((s) => s.next_steps?.skills_to_build ?? []))].slice(0, 8);
+  // what the people at today's event share with me
+  const cards = new Map(db().matches.filter((m) => m.from_id === me.id).map((m) => [m.to_id, m.card]));
+  const counts = new Map();
+  for (const p of db().participants.filter((x) => x.event_id === me.event_id && x.id !== me.id))
+    for (const l of linksBetween(me, p, cards.get(p.id))) if (l.kind === "topic") counts.set(l.label, (counts.get(l.label) ?? 0) + 1);
+  const crowd = [...counts].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count).slice(0, 10);
+
+  const { picked, more } = rankEvents(me, entry.events, { toBuild, crowd });
+  res.json({ city, source: entry.source, fetched_at: entry.fetched_at, to_build: toBuild, crowd: crowd.slice(0, 6), picked, more, error });
 }));
 
 app.get("/api/config", (_req, res) => res.json({ publicUrl: process.env.PUBLIC_URL || null, claude: hasClaude(), apify: Boolean(process.env.APIFY_TOKEN) }));

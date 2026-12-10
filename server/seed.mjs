@@ -45,4 +45,47 @@ if (process.argv.includes("--recruiter")) {
     console.log("Added test recruiter", p.id);
   } else console.log("Test recruiter exists", p.id);
 }
+// --crowd: 10 made-up people so the map has something to show in a demo.
+// Fictional names and companies, no photos (the map shows initials for them).
+if (process.argv.includes("--crowd")) {
+  const P = (n, role, city, headline, companies, school, skills, interests, languages = ["German", "English"]) => ({
+    n, role, profile: { name: n, headline, city, location: `${city}, Germany`, photo: null,
+      experience: companies.map((c, i) => ({ title: i ? "Earlier role" : headline.split(" at ")[0], company: c, description: "" })),
+      education: school ? [{ school, degree: "" }] : [], skills, interests, languages } });
+  const people = [
+    P("Mia K.", "seeking", "Munich", "Product owner e-commerce", ["Isar Digital", "VeloWerk"], "TU München",
+      ["Shopify", "E-commerce", "Scrum", "Process automation"], ["E-bikes", "AI", "Sustainable mobility"]),
+    P("Jonas W.", "hiring", "Munich", "CTO at CargoCycle", ["CargoCycle", "Isar Digital"], "LMU München",
+      ["Software architecture", "AI", "Cloud"], ["Cargo bikes", "E-bikes", "Startups"]),
+    P("Sara L.", "networking", "Munich", "Founder of a bike leasing startup", ["Leasewheel"], "TU München",
+      ["Bike leasing", "Sales", "Fundraising"], ["E-bikes", "Startups", "Retail"], ["German", "English", "Spanish"]),
+    P("Tobias R.", "seeking", "Augsburg", "Store manager in bike retail", ["Radhaus Süd"], null,
+      ["Retail", "Team leadership", "Workshop planning"], ["E-bikes", "Cycling"]),
+    P("Elena G.", "hiring", "Munich", "Head of Talent at MobilityLab", ["MobilityLab"], "LMU München",
+      ["Recruiting", "Employer branding"], ["Sustainable mobility", "AI", "Diversity"], ["Spanish", "German", "English"]),
+    P("Lukas B.", "networking", "Munich", "Data analyst", ["Isar Digital"], "TU München",
+      ["Python", "Data", "AI", "Dashboards"], ["Cycling", "AI"]),
+    P("Aylin S.", "seeking", "Nuremberg", "Marketing manager", ["Pedalwerk"], null,
+      ["Social media", "Brand", "Content", "Shopify"], ["E-bikes", "Retail", "Sustainable mobility"], ["German", "English", "Turkish"]),
+    P("Felix H.", "networking", "Munich", "ERP consultant", ["VeloWerk", "Ops Partners"], "LMU München",
+      ["ERP", "Process automation", "Change management"], ["Retail", "AI"]),
+    P("Nora P.", "hiring", "Munich", "COO at Pedalwerk", ["Pedalwerk", "Radhaus Süd"], null,
+      ["Operations", "Retail", "P&L"], ["E-bikes", "Retail", "Startups"]),
+    P("David M.", "seeking", "Munich", "Full-stack developer", ["CargoCycle"], "TU München",
+      ["React", "Node.js", "AI", "Cloud"], ["Startups", "Cycling", "AI"]),
+  ];
+  const exp = new Date(Date.parse(event.ends_at) + 24 * 3600e3).toISOString();
+  people.forEach((x, i) => {
+    const userId = `00000000-0000-4000-8000-0000000c${String(i).padStart(4, "0")}`;
+    let row = db.participants.find((r) => r.event_id === event.id && r.user_id === userId);
+    if (row) return;
+    row = { id: uuid(), event_id: event.id, user_id: userId, role: x.role, display_name: x.n, linkedin_url: null,
+      consent_at: now(), expires_at: exp, created_at: now(), profile: x.profile, quiz: null };
+    db.participants.push(row);
+    if (x.role === "hiring") db.job_ads.push({ id: uuid(), event_id: event.id, participant_id: row.id,
+      title: { "Jonas W.": "Senior Full-stack Engineer (m/f/d)", "Elena G.": "Product Manager Mobility (m/f/d)", "Nora P.": "Store Lead Munich (m/f/d)" }[x.n],
+      company: x.profile.experience[0].company, text: `${x.profile.headline}. We need: ${x.profile.skills.join(", ")}. Interest in ${x.profile.interests.join(", ")}.` });
+  });
+  console.log("Demo crowd ready:", people.length, "people");
+}
 save();

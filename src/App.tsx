@@ -7,6 +7,7 @@ import Coach from "./pages/Coach";
 import MapPage from "./pages/MapPage";
 import Post from "./pages/Post";
 import FollowUp from "./pages/FollowUp";
+import Events from "./pages/Events";
 
 export default function App() {
   const ev = currentEvent();
@@ -18,6 +19,7 @@ export default function App() {
           <nav>
             <NavLink to="/coach">Profile</NavLink>
             <NavLink to="/map">People</NavLink>
+            <NavLink to="/events">Events</NavLink>
             <NavLink to="/post">Post</NavLink>
             <NavLink to="/follow-up">Follow-up</NavLink>
           </nav>
@@ -32,6 +34,7 @@ export default function App() {
           <Route path="/map" element={<MapPage />} />
           <Route path="/post" element={<Post />} />
           <Route path="/follow-up" element={<FollowUp />} />
+          <Route path="/events" element={<Events />} />
         </Routes>
       </main>
       <footer className="foot">Only your own profile, only after you agree. Everything is deleted 24 hours after the event.</footer>

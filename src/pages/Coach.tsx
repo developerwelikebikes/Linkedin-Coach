@@ -116,6 +116,7 @@ function ScoreView({ adId, score, onRedo }: { adId: string; score: Score; onRedo
         {score.next_steps.steps.map((n, i) => (
           <div key={i} className="card"><span className="pill">{n.type}</span><h3 style={{ marginTop: 6 }}>{n.title}</h3><p className="small muted" style={{ margin: 0 }}>{n.why}</p></div>
         ))}
+        <Link className="btn" to="/events">📅 Find real events that teach these skills</Link>
       </>)}
       <button className="ghost small" style={{ marginTop: 12 }} onClick={onRedo}>Check again</button>
     </div>
