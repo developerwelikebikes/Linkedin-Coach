@@ -1,0 +1,15 @@
+{
+ "gates": {"firstName":"Bill","lastName":"Gates","headline":"Chair, Gates Foundation and Founder, Breakthrough Energy","about":null,"photo":"https://media.licdn.com/x.jpg","industry":{"id":131,"name":"Philanthropic Fundraising Services"},"openToWork":false,"hiring":false,"linkedinUrl":"https://www.linkedin.com/in/williamhgates","publicIdentifier":"williamhgates","followerCount":40911728,"connectionsCount":8,"websites":["https://gatesnot.es/AI"],"location":{"linkedinText":"Seattle, Washington, United States","countryCode":"US","parsed":{"city":"Seattle","state":"Washington","country":"United States"}},"sectionTotals":{"experience":3,"education":2,"certifications":0,"skills":0,"languages":0},
+  "interests":[{"interestName":"Top Voices","elements":[{"title":"Sal Khan"},{"title":"Narendra Modi"}]},{"interestName":"Companies","elements":[{"title":"Microsoft"},{"title":"LinkedIn"}]},{"interestName":"Newsletters","elements":[{"title":"The Monthly Tech-In"}]},{"interestName":"Schools","elements":[{"title":"Lakeside School"}]}],
+  "experience":[{"position":"Co-chair","companyName":"Gates Foundation","duration":"27 yrs","description":null,"startDate":{"year":2000,"text":"2000"},"endDate":{"text":"Present"}},{"position":"Co-founder","companyName":"Microsoft","duration":"52 yrs","startDate":{"year":1975,"text":"1975"},"endDate":{"text":"Present"}}],
+  "education":[{"schoolName":"Harvard University","degree":null,"fieldOfStudy":null,"period":"1973 - 1975"}]},
+ "pharmacist": {"firstName":"Towhid","lastName":"Rahman","headline":"Pharmacology | Medical Science Liasion","about":"x","photo":null,"profilePicture":{"url":"https://media.licdn.com/y.jpg"},"openToWork":false,"hiring":false,"publicIdentifier":"towhid-rahman","sectionTotals":{"skills":64,"certifications":13,"languages":3},
+  "topSkills":["Pharmacology","Patient Counseling"],
+  "skills":[{"name":"Drug Therapy Optimization","positions":["x"]},{"name":"Medication Safety"},{"name":"Workload Prioritization"}],
+  "certifications":[{"title":"Excel Essential Training (Microsoft 365)","issuedBy":"LinkedIn"},{"title":"Registered Pharmacist License","issuedBy":"California Board of Pharmacy"}],
+  "languages":[{"name":"Bengali","proficiency":"Native or bilingual proficiency"},{"name":"English","proficiency":"Full professional proficiency"}],
+  "experience":[],"education":[],"interests":[]},
+ "jobseeker": {"firstName":"A","lastName":"B","openToWork":true,"hiring":false},
+ "recruiter": {"firstName":"C","lastName":"D","openToWork":false,"hiring":true},
+ "neither": {"firstName":"E","lastName":"F"}
+}

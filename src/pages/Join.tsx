@@ -107,39 +107,225 @@ export default function Join() {
   );
 }
 
+// iPhone/iPad: every browser there is Safari underneath. The mic cannot be shared between
+// a waveform and speech-to-text, and speech-to-text may only start right after a tap.
+const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+// The iPhone app whose settings hold the mic switch (all iOS browsers are Safari inside).
+const IOS_APP = /CriOS/.test(navigator.userAgent) ? "Chrome" : /EdgiOS/.test(navigator.userAgent) ? "Edge" : /FxiOS/.test(navigator.userAgent) ? "Firefox" : "Safari";
+const IOS_MIC_HELP = `On iPhone open Settings → Apps → ${IOS_APP} → turn on Microphone${IOS_APP === "Safari" ? "" : " and Speech Recognition"}, then reload this page. Or use Safari.`;
+
+const VOICE_ERRORS: Record<string, string> = {
+  "not-allowed": IOS
+    ? `${IOS_APP} may not use the microphone. ${IOS_MIC_HELP}`
+    : "Speech input is blocked. Allow the microphone via the 🔒 icon in the address bar, then press Start again.",
+  "service-not-allowed": IOS
+    ? "iPhone speech input is off. Turn on Settings → General → Keyboard → Enable Dictation (and Siri), then reload."
+    : "This browser does not allow speech input. Use Chrome or Edge, or type instead.",
+  "audio-capture": "The speech service could not use the microphone. Close other apps using it and try again.",
+  network: "The speech service is unreachable. Brave, Opera and some company networks block it: use Chrome or Edge, or type instead.",
+  "language-not-supported": "This language is not supported here. Try the other language.",
+};
+const MIC_ERRORS: Record<string, string> = {
+  NotAllowedError: "Microphone blocked. Click the 🔒 icon in the address bar, allow the microphone, reload.",
+  NotFoundError: "No microphone found on this device.",
+  NotReadableError: "The microphone is busy in another app (Teams, Zoom…). Close it and try again.",
+};
+type Step = "idle" | "wait" | "ok" | "fail";
+const MARK: Record<Step, string> = { idle: "○", wait: "…", ok: "✓", fail: "✗" };
+
+/** Live waveform of the microphone, so you can see it hears you (desktop and Android). */
+function Wave({ stream }: { stream: MediaStream | null }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (!stream || !canvas.current) return;
+    const ctx = new AudioContext();
+    ctx.resume().catch(() => {});
+    const an = ctx.createAnalyser(); an.fftSize = 1024;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const buf = new Uint8Array(an.fftSize), c = canvas.current, g = c.getContext("2d")!;
+    let raf = 0;
+    const draw = () => {
+      const w = (c.width = c.clientWidth * devicePixelRatio), h = (c.height = c.clientHeight * devicePixelRatio);
+      an.getByteTimeDomainData(buf);
+      let peak = 0;
+      for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+      g.clearRect(0, 0, w, h);
+      g.lineWidth = 2 * devicePixelRatio;
+      g.strokeStyle = peak > 6 ? "#1f9d55" : "#9ca3af";
+      g.beginPath();
+      for (let i = 0; i < buf.length; i++) {
+        const x = (i / (buf.length - 1)) * w, y = h / 2 + ((buf[i] - 128) / 128) * (h / 2) * 2.5;
+        i ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
+      g.stroke();
+      raf = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => { cancelAnimationFrame(raf); ctx.close(); };
+  }, [stream]);
+  return <canvas ref={canvas} style={{ width: "100%", height: 56, display: "block", marginTop: 10, background: "var(--soft)", borderRadius: 8 }} />;
+}
+
+/** Shown when the microphone is blocked. Web pages cannot open the iPhone Settings app
+ *  (Apple blocks those links), so we show the exact steps for this browser instead. */
+function MicHelp({ onRetry, onKeyboard }: { onRetry: () => void; onKeyboard: () => void }) {
+  const steps = !IOS
+    ? [<>Click the <b>🔒</b> icon at the left of the address bar.</>, <>Set <b>Microphone</b> to <b>Allow</b>.</>, <>Tap <b>Try again</b>.</>]
+    : IOS_APP === "Safari"
+    ? [<>Tap the <b>aA</b> / page menu button at the left of the address bar.</>, <><b>Website Settings</b> → <b>Microphone</b> → <b>Allow</b>.</>,
+       <>Still blocked? Open the <b>Settings</b> app → <b>Apps</b> → <b>Safari</b> → <b>Microphone</b> on.</>, <>Come back and tap <b>Try again</b>.</>]
+    : [<>Go to your home screen and open the <b>Settings</b> app ⚙️.</>, <>Scroll down: <b>Apps</b> → <b>{IOS_APP}</b>.</>,
+       <>Turn on <b>Microphone</b> and <b>Speech Recognition</b>.</>, <>Come back to {IOS_APP} and tap <b>Try again</b> (or <b>Reload</b>).</>];
+  return (
+    <div style={{ marginTop: 10, padding: 12, borderRadius: 10, border: "1px solid var(--red)", background: "#fff5f5" }}>
+      <p style={{ margin: "0 0 6px", fontWeight: 600 }}>🎙 The microphone is not allowed yet</p>
+      <ol className="small" style={{ margin: "0 0 10px", paddingLeft: 20 }}>{steps.map((s, i) => <li key={i} style={{ marginBottom: 4 }}>{s}</li>)}</ol>
+      <div className="row">
+        <button type="button" onClick={onRetry}>Try again</button>
+        <button type="button" className="ghost" onClick={() => location.reload()}>Reload</button>
+        <button type="button" className="ghost" onClick={onKeyboard}>{IOS ? "Use keyboard 🎙 instead" : "Type instead"}</button>
+      </div>
+      {IOS && <p className="small muted" style={{ margin: "8px 0 0" }}>Keyboard 🎙 needs no permission: tap the text box, then the microphone key on your keyboard.</p>}
+    </div>
+  );
+}
+
 function Voice({ text, setText }: { text: string; setText: (t: string) => void }) {
   const [on, setOn] = useState(false);
-  const [lang, setLang] = useState("en-US");
+  const [lang, setLang] = useState(navigator.language?.toLowerCase().startsWith("de") ? "de-DE" : "en-US");
+  const [err, setErr] = useState("");
+  const [blocked, setBlocked] = useState(false); // permission missing: show how to fix it
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [mic, setMic] = useState<Step>("idle");
+  const [speech, setSpeech] = useState<Step>("idle");
+  const [speechNote, setSpeechNote] = useState("");
+  const [hearing, setHearing] = useState(false);
+  const [stream, setStream] = useState<MediaStream | null>(null);
   const rec = useRef<any>(null);
-  const base = useRef("");
+  const want = useRef(false);
+  const micGranted = useRef(false);
+  const done = useRef("");
+  const interim = useRef("");
   const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-
-  function start() {
-    const r = new SR();
-    r.lang = lang; r.continuous = true; r.interimResults = true;
-    base.current = text ? text + " " : "";
-    r.onresult = (e: any) => {
-      let all = "";
-      for (let i = 0; i < e.results.length; i++) all += e.results[i][0].transcript;
-      setText(base.current + all);
-    };
-    r.onend = () => setOn(false);
-    r.start(); rec.current = r; setOn(true);
+  const brave = !!(navigator as any).brave;
+  const [diag, setDiag] = useState<string[]>([]);
+  const t0 = useRef(Date.now());
+  const showDiag = location.search.includes("debug");
+  function log(msg: string) {
+    const line = `${((Date.now() - t0.current) / 1000).toFixed(1)}s ${msg}`;
+    if (showDiag) setDiag((d) => [...d.slice(-14), line]);
   }
-  const stop = () => { rec.current?.stop(); setOn(false); };
+  useEffect(() => { log(`open build=${(document.querySelector("script[type=module]") as HTMLScriptElement | null)?.src.split("/").pop()} ios=${IOS} SR=${!!(window as any).SpeechRecognition}/${!!(window as any).webkitSpeechRecognition} gUM=${!!navigator.mediaDevices?.getUserMedia} lang=${navigator.language} ua=${navigator.userAgent}`); }, []);
 
+  const join = (a: string, b: string) => (a && b ? `${a} ${b}` : a || b).trim();
+
+  function listen() {
+    const r = new SR();
+    r.lang = lang; r.interimResults = true;
+    r.continuous = !IOS; // iOS: one phrase per tap is what works reliably
+    r.onstart = () => log("start");
+    r.onsoundstart = () => log("sound");
+    r.onaudiostart = () => { log("audiostart"); setSpeech("ok"); setSpeechNote("listening"); };
+    r.onspeechstart = () => { log("speechstart"); setHearing(true); setSpeechNote("hearing words"); };
+    r.onresult = (e: any) => {
+      log(`result idx=${e.resultIndex} n=${e.results.length} final=${e.results[e.results.length - 1]?.isFinal} "${e.results[e.results.length - 1]?.[0]?.transcript?.slice(0, 30)}"`);
+      let live = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript.trim();
+        if (e.results[i].isFinal) done.current = join(done.current, t);
+        else live = join(live, t);
+      }
+      interim.current = live;
+      setHearing(true); setSpeechNote("writing what you say");
+      setText(join(done.current, live));
+    };
+    r.onerror = (e: any) => {
+      log(`error ${e.error} ${e.message ?? ""}`);
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      want.current = false; setSpeech("fail"); setSpeechNote(e.error);
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") setBlocked(true);
+      setErr(VOICE_ERRORS[e.error] ?? `Speech stopped (${e.error}). Type instead.`);
+    };
+    r.onend = () => {
+      log("end");
+      // Safari sometimes ends without marking the last words final: keep them.
+      if (interim.current) { done.current = join(done.current, interim.current); interim.current = ""; setText(done.current); }
+      setHearing(false);
+      if (want.current && !IOS) { try { r.start(); return; } catch { /* give up */ } }
+      finish();
+    };
+    log(`r.start lang=${lang} continuous=${r.continuous}`);
+    try { r.start(); rec.current = r; }
+    catch (e: any) { log(`start threw ${e?.name} ${e?.message}`); setSpeech("fail"); setErr(`Could not start speech input: ${e?.message ?? e}`); finish(); }
+  }
+
+  function finish() {
+    want.current = false; setOn(false); setHearing(false);
+    setStream((s) => { s?.getTracks().forEach((t) => t.stop()); return null; });
+  }
+
+  async function start() {
+    setErr(""); setBlocked(false); setSpeechNote(""); setSpeech("idle");
+    done.current = text.trim(); interim.current = "";
+    if (IOS) {
+      // No waveform on iPhone (the mic cannot be shared with speech-to-text).
+      if (!SR) { setSpeech("fail"); setErr("Speech-to-text is not available here. Tap the text box below and use the 🎙 on your keyboard."); return; }
+      // Chrome/Edge on iPhone only grant speech input after the page itself got the
+      // microphone once ("Microphone permission check has failed" otherwise).
+      if (!micGranted.current) {
+        setSpeech("wait"); setSpeechNote("asking for the microphone");
+        try {
+          const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+          s.getTracks().forEach((t) => t.stop());
+          micGranted.current = true; log("gUM ok");
+        } catch (e: any) {
+          log(`gUM fail ${e?.name} ${e?.message}`);
+          setSpeech("fail"); setSpeechNote(""); setBlocked(true); setErr(`${IOS_APP} may not use the microphone. ${IOS_MIC_HELP}`); return;
+        }
+      }
+      want.current = true; setOn(true); setSpeech("wait");
+      listen();
+      return;
+    }
+    setMic("wait");
+    let s: MediaStream;
+    try { s = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (e: any) { setMic("fail"); if (e?.name === "NotAllowedError") setBlocked(true); setErr(MIC_ERRORS[e?.name] ?? `Microphone error: ${e?.name ?? e}`); return; }
+    setMic("ok"); setStream(s);
+    if (!SR) { setSpeech("fail"); setErr("This browser has no speech-to-text (e.g. Firefox). The wave shows your mic works: type instead, or use Chrome/Edge."); return; }
+    want.current = true; setOn(true); setSpeech("wait");
+    listen();
+  }
+  const stop = () => { want.current = false; rec.current?.stop(); if (!IOS) finish(); };
+  useEffect(() => () => { want.current = false; rec.current?.abort?.(); }, []);
+  useEffect(() => () => stream?.getTracks().forEach((t) => t.stop()), [stream]);
+
+  const active = on || !!stream;
   return (
     <div className="card">
       <p className="small muted" style={{ marginTop: 0 }}>Tell the coach: what you do now, your top skills, what you look for here, and what excites you.</p>
-      {SR ? (
-        <div className="row">
-          <button type="button" onClick={on ? stop : start} style={{ background: on ? "var(--red)" : undefined }}>{on ? "■ Stop" : "🎙 Start talking"}</button>
-          <select style={{ width: "auto" }} value={lang} onChange={(e) => setLang(e.target.value)} disabled={on}>
-            <option value="en-US">English</option><option value="de-DE">Deutsch</option>
-          </select>
-        </div>
-      ) : <p className="small muted">Voice is not available in this browser. Type instead.</p>}
-      <textarea style={{ marginTop: 10 }} value={text} onChange={(e) => setText(e.target.value)} placeholder="Your words appear here. You can edit them." />
+      <div className="row">
+        <button type="button" onClick={active ? stop : start} style={{ background: active ? "var(--red)" : undefined }}>
+          {active ? "■ Stop" : text.trim() ? "🎙 Continue talking" : "🎙 Start talking"}</button>
+        <select style={{ width: "auto" }} value={lang} onChange={(e) => setLang(e.target.value)} disabled={on}>
+          <option value="en-US">English</option><option value="de-DE">Deutsch</option>
+        </select>
+      </div>
+      {stream && <Wave stream={stream} />}
+      {IOS && on && <div className={`vbars ${hearing ? "hear" : "listen"}`}><span /><span /><span /><span /><span /></div>}
+      {(mic !== "idle" || (IOS && speech !== "idle")) && (
+        <p className="small muted" style={{ margin: "8px 0 0" }}>
+          {!IOS && <>{MARK[mic]} Microphone{mic === "ok" ? " (wave turns green when it hears you)" : ""} &nbsp;·&nbsp;</>}
+          {MARK[speech]} Speech-to-text{speechNote ? `: ${speechNote}` : ""}
+        </p>
+      )}
+      {IOS && <p className="small muted" style={{ margin: "8px 0 0" }}>iPhone: tap Start, say one or two sentences, then tap <b>Continue talking</b> to add more. Or tap the text box and use the 🎙 on your keyboard.</p>}
+      {brave && !err && <p className="small muted">Brave blocks speech-to-text. If nothing appears, use Chrome or Edge.</p>}
+      {blocked ? <MicHelp onRetry={start} onKeyboard={() => { setBlocked(false); setErr(""); box.current?.focus(); }} />
+        : err && <p className="error small">{err}</p>}
+      {showDiag && !!diag.length && <pre className="small" style={{ fontSize: 11, whiteSpace: "pre-wrap", background: "var(--soft)", padding: 8, borderRadius: 8, maxHeight: 180, overflow: "auto" }}>{diag.join("\n")}</pre>}
+      <textarea ref={box} style={{ marginTop: 10 }} value={text} onChange={(e) => setText(e.target.value)} placeholder="Your words appear here. You can edit them." />
     </div>
   );
 }

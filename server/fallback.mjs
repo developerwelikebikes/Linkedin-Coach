@@ -1,9 +1,9 @@
 // "Offline coach": simple keyword rules used when Claude is not available
 // (no key, no network, bad JSON). Keeps the demo alive. Uses only facts
 // from the person's own data, never invents experience or skills.
-const STOP = new Set(("about above after again also and any are because been before being below between both but can could did does doing down during each few for from further had has have having her here hers him his how into its itself just more most must our ours out over own same she should some such than that the their theirs them then there these they this those through under until very was were what when where which while who whom why will with would you your yours you're we're wir und der die das mit für ein eine einen bei auf ist sind von zu im in den dem des als auch oder nicht wie team work working role job looking join company experience years year new strong good great opening open manager nice have love lead grow local store shop munich team").split(/\s+/));
+export const STOP = new Set(("about above after again also and any are because been before being below between both but can could did does doing down during each few for from further had has have having her here hers him his how into its itself just more most must our ours out over own same she should some such than that the their theirs them then there these they this those through under until very was were what when where which while who whom why will with would you your yours you're we're wir und der die das mit für ein eine einen bei auf ist sind von zu im in den dem des als auch oder nicht wie team work working role job looking join company experience years year new strong good great opening open manager nice have love lead grow local store shop munich team").split(/\s+/));
 
-const words = (t) => (String(t ?? "").toLowerCase().match(/[a-zäöüß][a-zäöüß+#.\-]{2,}/g) ?? []).map((w) => w.replace(/[.\-]+$/, "")).filter((w) => w.length > 2);
+export const words = (t) => (String(t ?? "").toLowerCase().match(/[a-zäöüß][a-zäöüß+#.\-]{2,}/g) ?? []).map((w) => w.replace(/[.\-]+$/, "")).filter((w) => w.length > 2);
 
 export function personText(p) {
   const pr = p.profile ?? {};

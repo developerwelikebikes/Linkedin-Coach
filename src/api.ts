@@ -27,14 +27,19 @@ export type EventInfo = {
   id: string; code: string; name: string; luma_url: string | null; hashtag: string | null; ends_at: string;
   starts_at?: string | null; venue?: string | null; city?: string | null; cover_url?: string | null;
 };
-export type Participant = { id: string; role: Role; display_name: string | null; photo?: string | null };
+export type Participant = {
+  id: string; role: Role; display_name: string | null; photo?: string | null;
+  // from /events/:id/participants (the map): what this person shares with ME
+  who?: string; joined_at?: string; linkedin_url?: string | null; job_ad?: string | null; links?: Link[];
+};
 export type JobAd = { id: string; event_id: string; participant_id: string; title: string; company: string | null; text: string };
 export type Card = {
   who?: string; company?: string; top_interests?: string[]; looking_for?: string; job_ad?: string | null;
   in_common?: string[]; openers?: string[]; linkedin_note?: string;
 };
+export type Link = { kind: "colleague" | "school" | "goal" | "place" | "topic" | "language"; icon: string; label: string; detail: string };
 export type Match = {
-  id: string; to_id: string; rank: number; score: number | null; card: Card; met: boolean; follow_up: string | null;
+  id: string; to_id: string; rank: number; score: number | null; card: Card; met: boolean; follow_up: string | null; links?: Link[];
   to?: Participant & { linkedin_url: string | null };
 };
 
