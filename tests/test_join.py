@@ -70,6 +70,15 @@ def test_join_without_linkedin_skips_the_scrape(client, monkeypatch):
     assert stored_person(1)["linkedin"] is None
 
 
+def test_join_without_a_name_takes_it_from_linkedin_else_guest(client):
+    form = {"intent": "networker", "linkedin_url": "https://www.linkedin.com/in/hans/", "consent": True}
+    client.post("/api/join", json=form)
+    assert client.get("/api/me").json()["name"] == "Hans Test"  # the scraped full name
+    client.cookies.clear()
+    client.post("/api/join", json={**form, "linkedin_url": None})
+    assert client.get("/api/me").json()["name"] == "Guest"
+
+
 def test_recruiter_without_job_ad_is_rejected(client):
     r = client.post("/api/join", json={**HANS, "intent": "recruiter"})
     assert r.status_code == 422

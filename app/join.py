@@ -28,7 +28,7 @@ def join(form: JoinForm, response: Response, background_tasks: BackgroundTasks):
     with db.transaction() as data:
         person = db.add_person(
             data,
-            name=form.name,
+            name=form.name.strip() or "Guest",
             intent=form.intent,
             background=form.background,
             job_ad=form.job_ad,
@@ -55,6 +55,8 @@ async def get_to_know(person_id: int, form: JoinForm) -> None:
         if person is None:
             return  # they left meanwhile
         person["linkedin"] = profile.model_dump() if profile else None
+        if profile and not form.name.strip() and profile.full_name.strip():
+            person["name"] = profile.full_name.strip()[:80]
 
     try:
         questions = await coach.ask_questions(form, profile)

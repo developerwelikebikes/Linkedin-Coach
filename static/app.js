@@ -155,11 +155,6 @@ function showJoin(notice = '') {
       ${notice && html`<p class="label sq" role="status">${notice}</p>`}
     </div>
     <form class="form">
-      <label class="field"><span class="label">Name</span>
-        <input class="input" name="name" required maxlength="80" autocomplete="given-name"></label>
-      <fieldset class="field"><legend class="label">Background <span>(optional)</span></legend>
-        <div class="checks">${Object.entries(BACKGROUNDS).map(([k, v]) => html`
-          <label class="check"><input type="checkbox" name="background" value="${k}"><span>${v}</span></label>`)}</div></fieldset>
       <fieldset class="field"><legend class="label">What brings you here</legend>
         <div class="intents">${Object.entries(INTENTS).map(([k, v]) => html`
           <label class="intent"><input type="radio" name="intent" value="${k}" required>
@@ -190,8 +185,6 @@ function showJoin(notice = '') {
     audio.play().catch(() => {});
     const f = new FormData(form), link = f.get('linkedin_url').trim();
     const body = {
-      name: f.get('name').trim(),
-      background: f.getAll('background'),
       intent: f.get('intent'),
       job_ad: f.get('job_ad') || null,
       linkedin_url: link ? (/^https?:\/\//i.test(link) ? link : 'https://' + link) : null,

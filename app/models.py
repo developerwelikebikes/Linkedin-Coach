@@ -22,7 +22,7 @@ def _cut(n: int):
 
 
 class JoinForm(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
+    name: str = Field(default="", max_length=80)  # the form no longer asks: LinkedIn gives it, else "Guest"
     background: list[Background] = []
     intent: Intent
     job_ad: str | None = Field(default=None, max_length=5000)
