@@ -6,6 +6,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app import db
+from app.scrapers import clean_profile_url
 
 router = APIRouter()
 
@@ -14,6 +15,24 @@ router = APIRouter()
 PHOTO_HOST = re.compile(r"^https://([a-z0-9-]+\.)*licdn\.com/")
 PHOTO_MAX_BYTES = 2_000_000
 _photos: dict[int, tuple[str, str, bytes]] = {}  # person id -> (source url, content type, bytes)
+
+
+def linkedin_facts(p: dict) -> dict | None:
+    """What people at the event see from someone's LinkedIn: the facts, never the raw scrape."""
+    li = p.get("linkedin") or {}
+    url = li.get("profile_url") or clean_profile_url(p.get("linkedin_url"))
+    if not li and not url:
+        return None
+    skills = list(dict.fromkeys([*(li.get("top_skills") or []), *(li.get("skills") or [])]))
+    return {
+        "url": url,
+        "open_to_work": bool(li.get("open_to_work")),
+        "hiring": bool(li.get("hiring")),
+        "industry": li.get("industry") or "",
+        "skills": skills[:8],
+        "languages": (li.get("languages") or [])[:4],
+        "certifications": (li.get("certifications") or [])[:3],
+    }
 
 
 def photo_source(p: dict) -> str | None:
@@ -40,6 +59,8 @@ def people_map(event_id: int, me: dict = Depends(db.current_person)):
                 "headline": (p["summary"] or {}).get("headline", ""),
                 "interests": list((p["summary"] or {}).get("interests", [])),
                 "photo": f"/api/photo/{p['id']}" if photo_source(p) else None,
+                # LinkedIn skills help place people on the business / tech axis of the terrain map
+                "skills": (linkedin_facts(p) or {}).get("skills", [])[:6],
             }
             for p in data["people"]
             if p["event_id"] == event_id and p["status"] == "ready"
@@ -71,6 +92,8 @@ def person_card(person_id: int, me: dict = Depends(db.current_person)):
                 "looking_for": summary.get("looking_for", ""),
                 "job_ad": other["job_ad"] if other["intent"] == "recruiter" else None,
                 "is_sample": other["is_sample"],
+                "photo": f"/api/photo/{other['id']}" if photo_source(other) else None,
+                "linkedin": linkedin_facts(other),
             },
             "reason": match["reason"] if match else None,  # why the Coach picked them, on my Matches only
             "icebreaker": match["icebreaker"] if match else None,

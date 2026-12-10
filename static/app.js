@@ -53,6 +53,7 @@ async function api(path, { json, body, method } = {}) {
 }
 
 function toast(msg) {
+  (card.open ? card : document.body).append(toastEl); // an open card sits above the page, so show it in there
   toastEl.textContent = msg;
   toastEl.hidden = false;
   clearTimeout(toast.t);
@@ -590,6 +591,7 @@ async function showProfile() {
   root.innerHTML = html`
     <div class="side">
       <header class="who">
+        ${p.photo || p.linkedin ? face(p.photo, me.name, me.intent, true) : ''}
         <h1 class="display" style="--chars:${chars(me.name)}">${me.name}</h1>
         <p class="label sq">${[INTENTS[me.intent].label, ...me.background.map(b => BACKGROUNDS[b])].join(' · ')}</p>
         <p class="headline" id="headline">${p.summary?.headline}</p>
@@ -598,6 +600,11 @@ async function showProfile() {
           <span class="label">Your <b>LinkedIn score</b></span>
           <span class="score display"><span class="before">${sc.before}</span><span class="arrow" aria-hidden="true">→</span><span class="after">${sc.after}</span></span>
         </li></ul>` : ''}
+      ${p.linkedin ? html`<section class="from-li">
+        <h2 class="label sq">From your LinkedIn</h2>${liTags(p.linkedin)}
+        ${liRows(p.linkedin).length ? html`<dl class="rows">${liRows(p.linkedin).map(([k, v]) => html`<div><dt>${k}:</dt><dd>${v}</dd></div>`)}</dl>` : ''}
+        ${p.linkedin.url ? html`<a class="link" href="${p.linkedin.url}" target="_blank" rel="noopener noreferrer">Open my LinkedIn ↗</a>` : ''}
+      </section>` : ''}
       ${exitLinks()}
     </div>
     <div class="main">
@@ -795,6 +802,17 @@ function showPeople() {
 }
 addEventListener('resize', () => state.map && $('#map') && drawMap(state.map));
 
+/** A round face: the LinkedIn photo, else initials; the Intent colour only as a thin ring. */
+function face(photo, name, intent, big = false) {
+  const initials = name.split(/\s+/).map(w => w[0]).join('').slice(0, 2);
+  return html`<span class="avatar${big ? ' big' : ''}" style="--c:var(--${intent})" aria-hidden="true">${photo
+    ? html`<img src="${photo}" alt="" onerror="this.replaceWith(this.dataset.i)" data-i="${initials}">` : initials}</span>`;
+}
+// LinkedIn's own flags, as small tags; and the facts the scraper read, as card rows
+const liTags = li => li && (li.open_to_work || li.hiring) ? html`<p class="li-tags">${li.open_to_work ? html`<span class="li-tag">Open to work</span>` : ''}${li.hiring ? html`<span class="li-tag">Hiring</span>` : ''}</p>` : '';
+const liRows = li => li ? [['Skills', li.skills.join(' · ')], ['Languages', li.languages.join(' · ')],
+  ['Industry', li.industry], ['Certificates', li.certifications.join(' · ')]].filter(r => r[1]) : [];
+
 const initialsOf = (p, mine) => mine ? 'You' : p.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2);
 
 // Me in the middle, my Matches on the inner ring, everyone else further out.
@@ -864,7 +882,7 @@ const BUSINESS = /\b(marketing|sales|account manager|accountant|accounting|brand
 const hits = (re, text) => (text.match(re) || []).length;
 
 function terrainSpot(p) {
-  const text = [p.headline, ...(p.interests || [])].join(' · ').toLowerCase();
+  const text = [p.headline, ...(p.interests || []), ...(p.skills || [])].join(' · ').toLowerCase();
   const tech = hits(TECH, text) + hits(HALF_TECH, text) / 2, biz = hits(BUSINESS, text);
   const x = .5 + .45 * Math.tanh((tech - biz) / 2);
   let y = { recruiter: .76, partner_seeker: .66, networker: .5, job_seeker: .32 }[p.intent] ?? .5;
@@ -1010,16 +1028,20 @@ async function openCard(id) {
   const a = c.about, mine = id === state.me.id;
   const rank = state.map?.people.find(p => p.id === id)?.match_rank;
   const sent = c.notes.some(n => n.from_id === state.me.id);
+  const li = a.linkedin;
   const rows = [['Company', a.company], ['Background', a.background.map(b => BACKGROUNDS[b]).join(' · ')],
-    ['Interests', a.interests.join(' · ')], ['Looking for', a.looking_for]].filter(r => r[1]);
+    ['Interests', a.interests.join(' · ')], ['Looking for', a.looking_for], ...liRows(li)].filter(r => r[1]);
 
   card.innerHTML = html`<article class="card-in">
     <p class="card-top"><span class="tabel" style="--c:var(--${a.intent})">${icon(a.intent)}${INTENTS[a.intent].label}</span>
       ${rank ? html`<span class="label">Match 0${rank}</span>` : ''}
       ${a.is_sample ? html`<span class="label">Sample</span>` : ''}
       <button class="link" data-close>Close</button></p>
-    <h2 class="display">${a.name}</h2>
+    <div class="card-who">${face(a.photo, a.name, a.intent)}
+      <div><h2 class="display">${a.name}</h2>${liTags(li)}</div></div>
     ${a.headline && html`<p class="headline">${a.headline}</p>`}
+    ${!mine && li?.url ? html`<p class="row"><button class="btn" data-connect><span>Connect on LinkedIn ↗</span></button>
+      <span class="label">Copies your note, then opens their profile</span></p>` : ''}
     ${rows.length ? html`<dl class="rows">${rows.map(([k, v]) => html`<div><dt>${k}:</dt><dd>${v}</dd></div>`)}</dl>` : ''}
     ${a.job_ad && html`<details class="jobad"><summary><span class="label">Job ad:</span> ${a.job_ad.trim().split('\n')[0]}</summary>
       <p>${a.job_ad.trim()}</p></details>`}
@@ -1036,7 +1058,17 @@ async function openCard(id) {
           <span class="label sq error" role="alert" hidden></span></p></form></section>`}
   </article>`;
 
-  const form = $('form', card);
+  const form = $('form', card), connect = $('[data-connect]', card);
+  // Connect on LinkedIn (from Hans's app): copy the note to paste into the invite, then open their profile
+  if (connect) connect.onclick = async () => {
+    const text = (form?.text.value || c.icebreaker?.note_draft || '').trim();
+    const tab = window.open(li.url, '_blank', 'noopener');
+    if (text) {
+      try { await navigator.clipboard.writeText(text); toast('Note copied: paste it into your LinkedIn invite'); }
+      catch { toast('Could not copy the note; copy it from the box below'); }
+    }
+    if (!tab) location.href = li.url; // pop-up blocked: go there in this tab
+  };
   if (form) form.onsubmit = async e => {
     e.preventDefault();
     const btn = $('.btn', form), error = $('.error', form);

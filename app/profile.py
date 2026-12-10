@@ -3,6 +3,7 @@ import copy
 from fastapi import APIRouter, Depends, HTTPException
 
 from app import db
+from app.people import linkedin_facts, photo_source
 
 router = APIRouter()
 
@@ -40,7 +41,13 @@ def my_profile(me: dict = Depends(db.current_person)):
             {"id": s["id"], "field": s["field"], "text": s["text"], "state": s["state"], "points": s["points"]}
             for s in mine
         ])
-        return {"summary": me["summary"], "suggestions": suggestions, "score": score(me, mine)}
+        return {
+            "summary": me["summary"],
+            "suggestions": suggestions,
+            "score": score(me, mine),
+            "photo": f"/api/photo/{me['id']}" if photo_source(me) else None,
+            "linkedin": linkedin_facts(me),
+        }
 
 
 @router.post("/api/me/suggestions/{suggestion_id}/deny")

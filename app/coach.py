@@ -88,7 +88,7 @@ def tailoring_for(background: list[Background], intent: Intent) -> str:
 
 
 def _linkedin(profile: LinkedInProfile | None) -> str:
-    return profile.model_dump_json(exclude={"photo_url"}) if profile else "No LinkedIn profile."
+    return profile.model_dump_json(exclude={"photo_url", "profile_url"}) if profile else "No LinkedIn profile."
 
 
 async def ask_questions(form: JoinForm, profile: LinkedInProfile | None) -> list[str]:

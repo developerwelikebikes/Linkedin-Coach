@@ -238,3 +238,34 @@ def test_fetch_luma_event_asks_for_one_event_by_its_link(monkeypatch):
     assert json.loads(calls[0].content)["startUrls"] == ["https://luma.com/claude-yioz"]
     assert asyncio.run(scrapers.fetch_luma_event("https://example.com/x")) is None  # never calls Apify
     assert len(calls) == 3
+
+
+def test_keeps_interests_but_never_people_they_follow_and_a_clean_profile_url():
+    p = scrapers.to_profile(APIFY_ITEMS["gates"])
+    assert p.interests == ["Microsoft", "LinkedIn", "The Monthly Tech-In", "Lakeside School"]  # no "Top Voices"
+    assert p.industry == "Philanthropic Fundraising Services"
+    assert p.profile_url == "https://www.linkedin.com/in/williamhgates"
+    assert (p.open_to_work, p.hiring) == (False, False)
+
+
+def test_keeps_top_skills_languages_and_certifications():
+    p = scrapers.to_profile(APIFY_ITEMS["pharmacist"])
+    assert p.top_skills == ["Pharmacology", "Patient Counseling"]
+    assert p.languages == ["Bengali", "English"]
+    assert p.certifications == ["Excel Essential Training (Microsoft 365)", "Registered Pharmacist License"]
+    assert p.profile_url == "https://www.linkedin.com/in/towhid-rahman"  # from publicIdentifier
+    assert scrapers.to_profile({"topSkills": "SQL, Python"}).top_skills == ["SQL", "Python"]
+
+
+@pytest.mark.parametrize(
+    ("url", "clean"),
+    [
+        ("linkedin.com/in/anna-k/", "https://www.linkedin.com/in/anna-k"),
+        ("https://de.linkedin.com/in/anna?trk=x", "https://www.linkedin.com/in/anna"),
+        ("https://evil.example.com/in/anna", None),
+        ("javascript:alert(1)", None),
+        (None, None),
+    ],
+)
+def test_clean_profile_url(url, clean):
+    assert scrapers.clean_profile_url(url) == clean

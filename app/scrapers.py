@@ -84,9 +84,9 @@ def to_profile(p: dict) -> LinkedInProfile:
     """Map the actor's output onto LinkedInProfile.
 
     The actor leaves out a section (skills, experience, …) when the person has none, and
-    sends null for an empty `about`, so every read tolerates both. Interests aren't mapped:
-    LinkedInProfile has no field for them, and their "Top Voices"/"People" groups are people
-    the person follows, not topics."""
+    sends null for an empty `about`, so every read tolerates both. Interests come in groups; the
+    "Top Voices"/"People" groups are people the person follows, not topics, so they are left out
+    (as in Hans's server/linkedin.mjs)."""
     jobs = p.get("experience") or []
     current = next((e for e in jobs if not (e.get("endDate") or {}).get("year")), {})  # "Present" has no year
     s = lambda v: (v or "").strip()  # noqa: E731  (live runs send e.g. "Breakthrough Energy ")
@@ -106,7 +106,40 @@ def to_profile(p: dict) -> LinkedInProfile:
             for e in p.get("education") or []
         ],
         photo_url=p.get("photo") or (p.get("profilePicture") or {}).get("url"),
+        industry=s(_name(p.get("industry"))),
+        interests=[
+            n for g in p.get("interests") or []
+            if str(g.get("interestName") or "").strip().lower() not in PERSON_INTEREST_GROUPS
+            for n in (s(_name(e)) for e in g.get("elements") or []) if n
+        ][:12],
+        top_skills=[s(x) for x in _list(p.get("topSkills")) if s(x)],
+        languages=[n for n in (s(_name(x)) for x in p.get("languages") or []) if n],
+        certifications=[n for n in (s(_name(x)) for x in p.get("certifications") or []) if n],
+        open_to_work=p.get("openToWork") if isinstance(p.get("openToWork"), bool) else None,
+        hiring=p.get("hiring") if isinstance(p.get("hiring"), bool) else None,
+        profile_url=clean_profile_url(p.get("linkedinUrl") or "")
+        or (f"https://www.linkedin.com/in/{p['publicIdentifier']}" if PROFILE_SLUG.fullmatch(str(p.get("publicIdentifier") or "")) else None),
     )
+
+
+PERSON_INTEREST_GROUPS = {"top voices", "people"}
+PROFILE_SLUG = re.compile(r"[\w%-]{1,100}")
+
+
+def clean_profile_url(url: str | None) -> str | None:
+    """'linkedin.com/in/anna/?x=1' → 'https://www.linkedin.com/in/anna'; anything else → None."""
+    found = PROFILE_URL.fullmatch((url or "").strip())
+    return f"https://www.linkedin.com/in/{found[1]}" if found else None
+
+
+def _name(v) -> str:
+    """The actor sends some lists as strings and some as {name} / {title} objects."""
+    return v if isinstance(v, str) else (v or {}).get("name") or (v or {}).get("title") or "" if isinstance(v, dict) else ""
+
+
+def _list(v) -> list:
+    """topSkills comes as a list or as one comma-separated string."""
+    return v if isinstance(v, list) else [x.strip() for x in v.split(",")] if isinstance(v, str) else []
 
 
 def _years(e: dict) -> float | None:

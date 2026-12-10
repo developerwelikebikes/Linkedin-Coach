@@ -58,6 +58,15 @@ class LinkedInProfile(BaseModel):
     skills: list[str] = []
     education: list[str] = []
     photo_url: str | None = None
+    # More of what the actor returns (as Hans's server/linkedin.mjs keeps it).
+    industry: str = ""
+    interests: list[str] = []  # companies, groups, newsletters, schools they follow; never people
+    top_skills: list[str] = []
+    languages: list[str] = []
+    certifications: list[str] = []
+    open_to_work: bool | None = None  # LinkedIn's own flags; None = the actor did not say
+    hiring: bool | None = None
+    profile_url: str | None = None  # https://www.linkedin.com/in/<slug>, for "Connect on LinkedIn"
 
 
 # ---------- Coach outputs ----------

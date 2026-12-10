@@ -115,3 +115,25 @@ def test_map_and_photo_route_serve_linkedin_photos_of_my_event_only(client, monk
     assert client.get(f"/api/photo/{ids['Sam']['id']}").status_code == 404
     assert client.get(f"/api/photo/{ids['Olga']['id']}").status_code == 404  # another event
     assert client.get(f"/api/photo/{ids['Hans']['id']}").status_code == 404  # no photo
+
+
+def test_card_and_my_profile_show_linkedin_facts_and_a_clean_profile_link(client):
+    ids = setup_event()
+    with db.transaction() as data:
+        anna = db.person(data, ids["Anna"]["id"])
+        anna["linkedin_url"] = "linkedin.com/in/anna-k/?trk=x"
+        anna["linkedin"] = {"full_name": "Anna K", "skills": ["Hiring", "SQL"], "top_skills": ["Recruiting", "Hiring"],
+                            "languages": ["German", "English"], "hiring": True, "open_to_work": None,
+                            "profile_url": None, "photo_url": "https://media.licdn.com/a.jpg"}
+    client.cookies.set("token", ids["Hans"]["token"])
+    about = client.get(f"/api/people/{ids['Anna']['id']}").json()["about"]
+    assert about["linkedin"]["url"] == "https://www.linkedin.com/in/anna-k"  # cleaned from what she typed
+    assert about["linkedin"]["skills"] == ["Recruiting", "Hiring", "SQL"]  # top skills first, no repeats
+    assert (about["linkedin"]["hiring"], about["linkedin"]["open_to_work"]) == (True, False)
+    assert about["photo"] == f"/api/photo/{ids['Anna']['id']}"
+    sam = client.get(f"/api/people/{ids['Sam']['id']}").json()["about"]
+    assert sam["linkedin"] is None and sam["photo"] is None
+    mine = client.get("/api/me/profile").json()
+    assert mine["linkedin"] is None and mine["photo"] is None  # Hans joined without LinkedIn
+    people = {p["name"]: p for p in client.get("/api/events/1/map").json()["people"]}
+    assert people["Anna"]["skills"] == ["Recruiting", "Hiring", "SQL"] and people["Sam"]["skills"] == []
