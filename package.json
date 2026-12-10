@@ -7,7 +7,8 @@
     "dev": "concurrently -k -n api,web \"node --watch --env-file-if-exists=.env server/index.mjs\" \"vite --host\"",
     "build": "tsc -p . && vite build",
     "start": "node --env-file-if-exists=.env server/index.mjs",
-    "seed": "node --env-file-if-exists=.env server/seed.mjs"
+    "seed": "node --env-file-if-exists=.env server/seed.mjs",
+    "test": "node --test \"server/**/*.test.mjs\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.19.0",
