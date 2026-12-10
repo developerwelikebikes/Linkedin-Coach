@@ -33,15 +33,15 @@ if (process.argv.includes("--recruiter")) {
       linkedin_url: null, consent_at: now(), expires_at: new Date(Date.parse(event.ends_at) + 24 * 3600e3).toISOString(), created_at: now(),
       profile: null,
       quiz: { answers: {
-        now: "Head of People at VeloWerk, a growing e-bike and bike shop chain in Munich",
+        now: "Head of People at VeloWerk, a growing e-bike retail and workshop chain in Bavaria",
         skills: "Recruiting, employer branding, retail operations, cycling",
-        looking: "A store manager for our new Munich shop: someone who knows bikes, e-commerce and customers",
-        interests: "Cycling, e-bikes, sustainable mobility, retail, Shopify",
-        future: "Grow VeloWerk to 10 shops in Bavaria",
+        looking: "A Head of Digital & Operations who can digitalise our stores and workshops",
+        interests: "E-bikes, sustainable mobility, retail, AI in operations, Shopify",
+        future: "Grow VeloWerk from 4 to 10 stores in Bavaria",
       } } };
     db.participants.push(p);
-    db.job_ads.push({ id: uuid(), event_id: event.id, participant_id: p.id, title: "Store Manager E-Bikes (m/f/d)", company: "VeloWerk",
-      text: "VeloWerk is opening a new e-bike store in Munich. You lead a team of 6, run sales and workshop planning, and grow our online shop (Shopify) and local marketing. You know bikes and e-bikes, you love customers, and you have experience in retail or running your own business. Nice to have: e-commerce, social media marketing, German and English, B2B fleet sales (company bikes / JobRad leasing)." });
+    db.job_ads.push({ id: uuid(), event_id: event.id, participant_id: p.id, title: "Head of Digital & Operations (m/f/d)", company: "VeloWerk",
+      text: "VeloWerk runs 4 e-bike stores with workshops in Bavaria and wants to grow to 10. You own our digital transformation: choose and roll out an ERP / workshop system, automate processes (invoices, leasing contracts, customer service) with AI, and grow our Shopify online shop. You lead a small IT and operations team and work closely with store managers. You bring: experience in retail or multi-site operations, ERP and process automation, change management, team leadership, P&L thinking, and ideally knowledge of e-bikes and bike leasing (JobRad, company bikes). German and English." });
     console.log("Added test recruiter", p.id);
   } else console.log("Test recruiter exists", p.id);
 }

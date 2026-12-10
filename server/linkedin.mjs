@@ -27,22 +27,31 @@ export async function fetchLinkedInProfile(url) {
   const p = Array.isArray(items) ? items[0] : null;
   if (!p) throw new Error("Profile not found or not public");
 
+  return toProfile(p);
+}
+
+/** Map the actor's output to the small profile we keep (checked against a real run). */
+export function toProfile(p) {
+  const txt = (v) => (typeof v === "string" ? v : v?.name ?? v?.title ?? "");
   return {
     name: [p.firstName, p.lastName].filter(Boolean).join(" "),
     headline: p.headline ?? "",
     about: p.about ?? "",
-    photo: p.photo ?? null,
+    photo: p.photo ?? p.profilePicture?.url ?? null,
     location: p.location?.linkedinText ?? "",
-    industry: p.industry ?? "",
-    interests: p.interests ?? [],
-    topSkills: p.topSkills ?? "",
-    skills: (p.skills ?? []).map((s) => s.name ?? s.title).filter(Boolean),
+    industry: txt(p.industry),
+    // interests come as groups: [{ interestName, elements: [{ title }] }]
+    interests: (p.interests ?? []).flatMap((g) => (g.elements ?? [g]).map(txt)).filter(Boolean).slice(0, 12),
+    topSkills: Array.isArray(p.topSkills) ? p.topSkills.join(", ") : p.topSkills ?? "",
+    skills: (p.skills ?? []).map(txt).filter(Boolean),
     experience: (p.experience ?? []).map((e) => ({
-      title: e.position ?? e.title, company: e.companyName,
+      title: e.position ?? e.title ?? "", company: e.companyName ?? "",
       period: e.duration ?? "", description: e.description ?? "",
     })),
-    education: (p.education ?? []).map((e) => ({ school: e.title, degree: e.degree ?? "" })),
-    certifications: (p.certifications ?? []).map((c) => c.title).filter(Boolean),
-    languages: (p.languages ?? []).map((l) => l.name ?? l.title).filter(Boolean),
+    education: (p.education ?? []).map((e) => ({
+      school: e.schoolName ?? e.title ?? "", degree: [e.degree, e.fieldOfStudy].filter(Boolean).join(", "),
+    })),
+    certifications: (p.certifications ?? []).map(txt).filter(Boolean),
+    languages: (p.languages ?? []).map(txt).filter(Boolean),
   };
 }
