@@ -1,53 +1,100 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { currentEvent, ROLE_COLOR } from "../api";
+import { currentEvent } from "../api";
 import { TypeCode } from "./Pair";
 import FindEvents from "./FindEvents";
+import { ProfileChip, useMyProfile } from "./Me";
 
+// The whole journey on one page: 1 profile, 2 event, 3 people map, 4 more events, 5 post.
 export default function Home() {
   const ev = currentEvent();
+  const [profile] = useMyProfile();
   const [code, setCode] = useState("");
   const nav = useNavigate();
+  const hasProfile = !!profile;
+
   return (
     <div>
       <h1>Visibility by intention.</h1>
       <p className="lead">A coach that makes your LinkedIn profile sharp and helps you meet the right people at events.</p>
-      {ev ? (
-        <div className="card">
-          <h3>You joined: {ev.name}</h3>
-          <div className="row" style={{ marginTop: 10 }}>
-            <Link className="btn" to="/coach">Check my profile</Link>
-            <Link className="btn" to="/map">See people</Link>
-            <Link className="btn ghost" to={`/e/${ev.code}`}>Change my answers</Link>
+
+      <ol className="steps">
+        <Step n={1} title="Your profile" done={hasProfile} active={!hasProfile}>
+          {profile === undefined ? <p className="muted small">Loading…</p> : profile ? (
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <ProfileChip p={profile} />
+              <Link className="btn ghost small" to="/me">Edit</Link>
+            </div>
+          ) : (<>
+            <p className="muted small" style={{ marginTop: 0 }}>Paste your LinkedIn link once. No forms at every event.</p>
+            <Link className="btn" to="/me">Set up my profile</Link>
+          </>)}
+        </Step>
+
+        <Step n={2} title={ev ? "Your event" : "Find your event"} done={!!ev} active={hasProfile && !ev}>
+          {ev ? (<>
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <b>{ev.name}</b>
+              <Link className="btn ghost small" to={`/e/${ev.code}`}>Change my answers</Link>
+            </div>
+            <details style={{ marginTop: 10 }}>
+              <summary className="small" style={{ cursor: "pointer", fontWeight: 600 }}>🔎 Join another event</summary>
+              <div style={{ marginTop: 8 }}><FindEvents compact /></div>
+            </details>
+          </>) : (<>
+            <p className="muted small" style={{ marginTop: 0 }}>Search by name or paste the Luma link. At the venue? Scan the QR code with your phone camera.</p>
+            <FindEvents compact />
+            <form className="row" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); if (code.trim()) nav(`/e/${code.trim().toLowerCase()}`); }}>
+              <input style={{ flex: 1, minWidth: 140 }} placeholder="Or type the event code, e.g. smash" value={code} onChange={(e) => setCode(e.target.value)} />
+              <button className="ghost">Go</button>
+            </form>
+          </>)}
+        </Step>
+
+        <Step n={3} title="Map of your connections" done={false} active={!!ev} locked={!ev}>
+          <p className="muted small" style={{ marginTop: 0 }}>Who is here, your best 5, and what connects you: 🚲 e-bikes, 🏢 a company, 🎓 a school…</p>
+          {ev && <Link className="btn" to="/map">Open the map</Link>}
+        </Step>
+
+        <Step n={4} title="More events for you" done={false} active={!!ev} locked={!ev}>
+          <p className="muted small" style={{ marginTop: 0 }}>Real upcoming events, picked for what you want to learn and who you want to meet.</p>
+          {ev && <Link className="btn ghost" to="/events">See events</Link>}
+        </Step>
+
+        <Step n={5} title="Post about it" done={false} active={!!ev} locked={!ev}>
+          <p className="muted small" style={{ marginTop: 0 }}>A LinkedIn post that you are going, and follow-ups to the people you met.</p>
+          {ev && <div className="row"><Link className="btn ghost" to="/post">Write my post</Link><Link className="btn ghost" to="/follow-up">Follow-ups</Link></div>}
+        </Step>
+      </ol>
+
+      <div className="card organizer">
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <div>
+            <h3 style={{ margin: 0 }}>🎤 Organizing an event?</h3>
+            <p className="small muted" style={{ margin: "4px 0 0" }}>Create it from your Luma link, show the QR code on the screen and watch people join live.</p>
           </div>
-          <h3 style={{ marginTop: 18 }}>💻 Continue on your PC</h3>
-          <p className="muted small" style={{ marginTop: 0 }}>On the PC open <b>{location.host}/pair</b> and scan its QR with this phone, or type its code here:</p>
-          <TypeCode />
-          <details style={{ marginTop: 14 }}>
-            <summary className="small" style={{ cursor: "pointer", fontWeight: 600 }}>🔎 Join another event</summary>
-            <div style={{ marginTop: 8 }}><FindEvents compact /></div>
-          </details>
+          <Link className="btn" to="/host">Create my event</Link>
         </div>
-      ) : (
-        <div className="card">
-          <h3>Find your event</h3>
-          <p className="muted small" style={{ marginTop: 0 }}>Search by name, or paste the event's Luma link.</p>
-          <FindEvents />
-          <h3 style={{ marginTop: 18 }}>Have a code?</h3>
-          <p className="muted small">Scan the QR code at the event, or type the event code.</p>
-          <form className="row" onSubmit={(e) => { e.preventDefault(); if (code.trim()) nav(`/e/${code.trim().toLowerCase()}`); }}>
-            <input style={{ flex: 1, minWidth: 160 }} placeholder="Event code, e.g. smash" value={code} onChange={(e) => setCode(e.target.value)} />
-            <button>Join</button>
-          </form>
-          <p className="small muted" style={{ marginBottom: 0 }}>Already joined on your phone? <Link to="/pair">Continue on this screen</Link></p>
-        </div>
-      )}
-      <div className="legend" style={{ marginTop: 16 }}>
-        <span><i style={{ background: ROLE_COLOR.hiring }} />Hiring</span>
-        <span><i style={{ background: ROLE_COLOR.seeking }} />Looking for a job</span>
-        <span><i style={{ background: ROLE_COLOR.networking }} />Networking</span>
       </div>
-      <p className="small muted" style={{ marginTop: 24 }}>Hosting an event? <Link to="/host">Create it here</Link>.</p>
+
+      <div className="card soft small">
+        {ev ? (<>
+          <b>💻 Continue on your PC:</b> open <b>{location.host}/pair</b> there and scan its QR with this phone, or type its code:
+          <div style={{ marginTop: 8 }}><TypeCode /></div>
+        </>) : (<>Already set up on your phone? <Link to="/pair">Continue on this screen</Link></>)}
+      </div>
     </div>
+  );
+}
+
+function Step({ n, title, done, active, locked, children }: { n: number; title: string; done: boolean; active: boolean; locked?: boolean; children: React.ReactNode }) {
+  return (
+    <li className={`step${done ? " done" : ""}${active ? " active" : ""}${locked ? " locked" : ""}`}>
+      <span className="stepnum">{done ? "✓" : n}</span>
+      <div className="stepbody">
+        <h3>{title}</h3>
+        {children}
+      </div>
+    </li>
   );
 }

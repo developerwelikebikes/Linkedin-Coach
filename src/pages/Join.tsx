@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { api, EventInfo, Role, ROLE_COLOR, ROLE_LABEL, setCurrentEvent, userToken } from "../api";
+import { ProfileChip, useMyProfile } from "./Me";
 
-const QUESTIONS: { key: string; q: string; hint: string }[] = [
+export const QUESTIONS: { key: string; q: string; hint: string }[] = [
   { key: "now", q: "What do you do now?", hint: "Job, field, or what you studied" },
   { key: "skills", q: "What are your top 3 skills?", hint: "e.g. sales, bike repair, Shopify" },
   { key: "looking", q: "What are you looking for at this event?", hint: "A job as …, a co-founder, customers, ideas" },
@@ -28,6 +30,9 @@ export default function Join() {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [joinedAs, setJoinedAs] = useState<Role | null>(null);
+  const [saved] = useMyProfile();
+  const [other, setOther] = useState(false); // use other info than my saved profile
+  const useSaved = !!saved && !other;
 
   useEffect(() => {
     userToken(); // anonymous sign-in for this device
@@ -41,11 +46,12 @@ export default function Join() {
       const quiz = mode === "voice" ? (voice.trim() ? { voice: voice.trim() } : null)
         : Object.values(answers).some((a) => a.trim()) ? { answers } : null;
       const r = await api("/join-event", {
-        body: { eventCode: event.code, role, displayName: name || undefined, linkedinUrl: linkedin || undefined, quiz, consent: true },
+        body: useSaved ? { eventCode: event.code, role, useProfile: true, consent: true }
+          : { eventCode: event.code, role, displayName: name || undefined, linkedinUrl: linkedin || undefined, quiz, consent: true },
       });
       setCurrentEvent(r.event);
       if (r.profileError) setNote("We could not read your LinkedIn profile right now. The coach uses your answers instead.");
-      else if (r.participant.profile) setNote(`Hi ${r.participant.display_name}! We read your profile: “${r.participant.profile.headline}”.`);
+      else if (r.participant.profile && !useSaved) setNote(`Hi ${r.participant.display_name}! We read your profile: “${r.participant.profile.headline}”.`);
       if (role === "hiring") setJoinedAs("hiring");
       else setTimeout(() => nav(role === "seeking" ? "/coach" : "/map"), r.profileError || r.participant.profile ? 1800 : 0);
     } catch (e: any) { setError(e.message); }
@@ -71,6 +77,14 @@ export default function Join() {
         ))}
       </div>
 
+      {saved === undefined ? null : useSaved ? (<>
+        <label>You join as</label>
+        <div className="card" style={{ marginTop: 0 }}>
+          <ProfileChip p={saved!} />
+          <p className="small muted" style={{ margin: "8px 0 0" }}>From your profile. <Link to="/me">Edit it</Link> · <button type="button" className="linkish small" onClick={() => setOther(true)}>Use other info for this event</button></p>
+        </div>
+      </>) : (<>
+      {!saved && <p className="small card soft" style={{ margin: "14px 0 0" }}>💡 <Link to="/me">Save your profile once</Link> and joining your next events is one tap.</p>}
       <label>How should the coach learn about you?</label>
       <div className="tabs">
         <button type="button" className={mode === "voice" ? "on" : ""} onClick={() => setMode("voice")}>🎙 Talk</button>
@@ -91,6 +105,7 @@ export default function Join() {
       <input inputMode="url" placeholder="linkedin.com/in/your-name" value={linkedin} onChange={(e) => setLinkedin(e.target.value)} />
       <p className="small muted">Only your own profile. We read it once, after you agree.</p>
       <label>Your name</label><input value={name} onChange={(e) => setName(e.target.value)} placeholder={linkedin ? "Taken from LinkedIn if we can read it" : "First and last name"} />
+      </>)}
 
       <label className="check" style={{ marginTop: 20 }}>
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
@@ -100,7 +115,7 @@ export default function Join() {
       {error && <p className="error">{error}</p>}
       {note && <p className="ok">{note}</p>}
       <div className="row" style={{ marginTop: 16 }}>
-        <button disabled={!consent || !role || busy} onClick={join}>{busy ? (linkedin ? "Reading your profile…" : "Joining…") : "Join"}</button>
+        <button disabled={!consent || !role || busy} onClick={join}>{busy ? (linkedin && !useSaved ? "Reading your profile…" : "Joining…") : "Join"}</button>
         {!role && <span className="small muted">Choose why you are here first.</span>}
       </div>
     </div>
@@ -191,7 +206,7 @@ function MicHelp({ onRetry, onKeyboard }: { onRetry: () => void; onKeyboard: () 
   );
 }
 
-function Voice({ text, setText }: { text: string; setText: (t: string) => void }) {
+export function Voice({ text, setText }: { text: string; setText: (t: string) => void }) {
   const [on, setOn] = useState(false);
   const [lang, setLang] = useState(navigator.language?.toLowerCase().startsWith("de") ? "de-DE" : "en-US");
   const [err, setErr] = useState("");

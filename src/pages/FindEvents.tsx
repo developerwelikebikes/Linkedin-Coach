@@ -8,6 +8,7 @@ type Result = {
   kind: "room" | "luma"; code?: string; url: string | null; name: string; start: string | null; end: string | null;
   venue: string | null; city: string | null; cover: string | null; people: number; guests?: number;
 };
+const keyOf = (r: Result) => r.code ?? r.url ?? r.name;
 const CITIES = ["Munich", "Berlin", "Hamburg", "Cologne", "Frankfurt", "Vienna", "Zurich", "London"];
 
 const when = (r: Result) => {
@@ -51,7 +52,7 @@ export default function FindEvents({ compact = false }: { compact?: boolean }) {
     setError("");
     if (r.kind === "room" && r.code) return nav(`/e/${r.code}`);
     if (!r.url) return;
-    setJoining(r.url);
+    setJoining(keyOf(r));
     try { await joinLuma(r.url, nav); }
     catch (e: any) { setError(e.message); }
     finally { setJoining(null); }
@@ -72,7 +73,7 @@ export default function FindEvents({ compact = false }: { compact?: boolean }) {
       {results && results.length === 0 && !busy && <p className="muted small">No event found. Try another word, another city, or paste the event's Luma link.</p>}
       <div className="evlist" style={{ display: shown.length ? undefined : "none", opacity: busy ? 0.6 : 1 }}>
         {shown.map((r) => (
-          <div key={(r.code ?? "") + (r.url ?? r.name)} className="evrow findrow">
+          <div key={keyOf(r)} className="evrow findrow">
             <span className="evthumb" style={r.cover ? { backgroundImage: `url(${r.cover})` } : undefined}>{!r.cover && "📅"}</span>
             <span style={{ flex: 1, minWidth: 0 }}>
               <b className="ellipsis" style={{ display: "block" }}>{r.name}</b>
@@ -86,7 +87,7 @@ export default function FindEvents({ compact = false }: { compact?: boolean }) {
             </span>
             <span className="row" style={{ flexWrap: "nowrap", gap: 6 }}>
               {r.url && !compact && <a className="btn ghost small" href={r.url} target="_blank" rel="noreferrer" title="Open on Luma">↗</a>}
-              <button className="small" disabled={joining === r.url} onClick={() => join(r)}>{joining === r.url ? "Opening…" : "Join"}</button>
+              <button className="small" disabled={joining === keyOf(r)} onClick={() => join(r)}>{joining === keyOf(r) ? "Opening…" : "Join"}</button>
             </span>
           </div>
         ))}

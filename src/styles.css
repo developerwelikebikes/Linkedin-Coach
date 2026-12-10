@@ -155,3 +155,18 @@ pre.post { white-space: pre-wrap; font: inherit; background: var(--soft); paddin
 .evthumb { flex: none; width: 52px; height: 52px; border-radius: 10px; background: linear-gradient(135deg, #dbeafe, #ede9fe) center / cover; display: flex; align-items: center; justify-content: center; font-size: 22px; }
 .nowtag { color: var(--red); }
 details summary::-webkit-details-marker { color: var(--muted); }
+/* ---------- home: the 5 steps ---------- */
+.steps { list-style: none; padding: 0; margin: 18px 0; position: relative; }
+.step { display: flex; gap: 14px; position: relative; padding-bottom: 18px; }
+.step::before { content: ""; position: absolute; left: 17px; top: 38px; bottom: 0; width: 2px; background: var(--line); }
+.step:last-child::before { display: none; }
+.stepnum { flex: none; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; background: var(--soft); color: var(--muted); border: 2px solid var(--line); z-index: 1; }
+.step.active .stepnum { background: var(--brand); color: #fff; border-color: var(--brand); box-shadow: 0 0 0 5px rgba(10,102,194,.15); }
+.step.done .stepnum { background: var(--green); color: #fff; border-color: var(--green); }
+.step.done::before { background: var(--green); }
+.stepbody { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: #fff; }
+.step.active .stepbody { border-color: var(--brand); box-shadow: 0 4px 16px rgba(10,102,194,.08); }
+.step.locked .stepbody { opacity: .55; }
+.stepbody h3 { margin: 0 0 6px; }
+.steptag { color: var(--brand); font-weight: 700; font-size: 14px; margin: 20px 0 -16px; }
+.organizer { border: 1px dashed #c7d7fe; background: #f8faff; }

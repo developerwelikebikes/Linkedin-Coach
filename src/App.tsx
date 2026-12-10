@@ -9,6 +9,7 @@ import Post from "./pages/Post";
 import FollowUp from "./pages/FollowUp";
 import Events from "./pages/Events";
 import Pair from "./pages/Pair";
+import Me from "./pages/Me";
 
 export default function App() {
   const ev = currentEvent();
@@ -16,15 +17,17 @@ export default function App() {
     <div className="app">
       <header className="top">
         <Link to="/" className="brand">LinkedIn <b>Coach</b></Link>
-        {ev && (
-          <nav>
-            <NavLink to="/coach">Profile</NavLink>
+        {/* the 5 steps, in order */}
+        <nav>
+          <NavLink to="/me">Me</NavLink>
+          <NavLink to="/" end>Event</NavLink>
+          {ev && (<>
             <NavLink to="/map">People</NavLink>
             <NavLink to="/events">Events</NavLink>
             <NavLink to="/post">Post</NavLink>
-            <NavLink to="/follow-up">Follow-up</NavLink>
-          </nav>
-        )}
+            <NavLink to="/coach">Coach</NavLink>
+          </>)}
+        </nav>
       </header>
       <main>
         <Routes>
@@ -37,9 +40,10 @@ export default function App() {
           <Route path="/follow-up" element={<FollowUp />} />
           <Route path="/events" element={<Events />} />
           <Route path="/pair" element={<Pair />} />
+          <Route path="/me" element={<Me />} />
         </Routes>
       </main>
-      <footer className="foot">Only your own profile, only after you agree. Everything is deleted 24 hours after the event.</footer>
+      <footer className="foot">Only your own profile, only after you agree. Event data is deleted 24 hours after the event; your saved profile stays until you delete it.</footer>
     </div>
   );
 }
