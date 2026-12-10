@@ -158,9 +158,15 @@ async def build_profile(
         scoring = "There are no job ads at this event yet: leave scores empty and every Suggestion's points empty."
     else:
         scoring = """This person is a Job seeker, so they get a Profile score per job ad:
-- scores: for each job ad below, a "before" score from 0 to 100 for how well their current LinkedIn profile fits it.
+- scores: for each job ad below, a "before" score from 0 to 100 for how well their LinkedIn profile, \
+as it is written now, would convince that Recruiter. Score only what a Recruiter can read on the profile \
+(headline, about, the skills and experience listed), not what you learned from their answers. \
+A Recruiter decides from the headline and About in a few seconds, so they weigh most: \
+if those don't name the job ad's role and key skills, score below 50, even when the experience and skills \
+further down fit well.
 - points: for each Suggestion, per job ad, how much that score goes up once they paste the change into LinkedIn \
-(0 if it doesn't help that ad).
+(0 if it doesn't help that ad). Taking every Suggestion should close most of the gap that the wording caused: \
+a weak profile of a well-fitting person should end around 80.
 - For each job ad, before + the points of all Suggestions must stay at or under 100.
 - Use only the job ad ids listed below."""
 
