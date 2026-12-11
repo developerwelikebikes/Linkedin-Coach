@@ -286,8 +286,9 @@ function showCoach() {
     screen('coach', html`<section class="coach">
       <div class="coach-top"><p class="label sq">The Coach</p></div>
       <div class="coach-q"><h1 class="display question">${'Two short questions, out loud.'.split(' ').map(w => html`<span class="w on">${w}</span> `)}</h1></div>
-      <div class="answer" id="answer"><button class="btn primary big" id="start">${icon('mic')}<span>Start</span></button></div>
+      <div class="answer" id="answer">${deck()}<button class="btn primary big" id="start">${icon('mic')}<span>Start</span></button></div>
       ${exitLinks()}</section>`);
+    $('.vinyl').onclick = () => $('#start').click();
     $('#start').onclick = async e => {
       audio.src = SILENCE;
       audio.play().catch(() => {}); // inside the tap, so phones let the Coach speak later
@@ -312,17 +313,26 @@ function showCoach() {
 
   // Hands-free: the words appear as they speak; when no new words come for 2 s, the answer is done.
   const listen = () => {
-    zone().innerHTML = html`
+    zone().innerHTML = html`${deck()}
       <p class="label heard">${wave(24)}<span>Listening</span></p>
       <p class="said" id="said" aria-live="polite"></p>
       <p class="row"><button class="btn primary" id="done"><span>Done</span></button>
         <button class="link" id="type">Type instead</button></p>`;
-    const said = $('#said');
+    const said = $('#said'), t0 = Date.now(), clock = $('.rec-light b'), deckEl = $('.deck');
     let text = '', quiet = null, over = false;
+    zone().dataset.rec = 'on'; // the record spins, the arm swings on, REC blinks
+    const tock = setInterval(() => {
+      const sec = (Date.now() - t0) / 1000 | 0;
+      clock.textContent = `${sec / 60 | 0}:${String(sec % 60).padStart(2, '0')}`;
+    }, 250);
+    state.timers.push(tock);
     const stop = () => {
       over = true;
       clearTimeout(quiet);
       clearTimeout(cap);
+      clearInterval(tock);
+      if (zone()) zone().dataset.rec = 'busy'; // the arm lifts and the record coasts to a stop
+      spinDown($('.vinyl'));
       live.listening = live.track.enabled = false;
       live.ondelta = null;
     };
@@ -343,8 +353,9 @@ function showCoach() {
     live.send({ type: 'input_audio_buffer.clear' }); // drop what came in while the Coach spoke
     live.listening = true;
     live.track.enabled = audio.paused;
-    meter(stream, $('.wave', zone()));
+    meter(stream, $('.wave', zone()), level => deckEl.style.setProperty('--lvl', level));
     $('#done').onclick = end;
+    $('.vinyl').onclick = end; // tap the record to finish, as in tap-to-talk
     $('#type').onclick = () => { stop(); review(text); };
   };
 
